@@ -125,7 +125,7 @@
   let waveProfile = null;
 
   // Tunable constants (classic-ish)
-  const SHIP_SIZE = 14;
+  const SHIP_SIZE = 22;
   const SHIP_TURN = 4.5; // rad/s
   const SHIP_THRUST = 220; // px/s^2
   const SHIP_FRICTION = 0.4; // per second
@@ -163,13 +163,13 @@
     { x: -0.7269, y: 0.1889 },
     { x: -0.74543, y: 0.11301 }
   ];
-  const JULIA_AREA_TARGET_FILL = 0.88;
-  const JULIA_AREA_MIN_SCALE = 2.66;
-  const JULIA_AREA_MAX_SCALE = 3.0;
+  const JULIA_AREA_TARGET_FILL = 0.49;
+  const JULIA_AREA_MIN_SCALE = 3.66;
+  const JULIA_AREA_MAX_SCALE = 4.0;
   const JULIA_AREA_SCALE_BLEND = 0.58;
   const JULIA_AREA_SAMPLE_GRID = 17;
   const JULIA_AREA_MAX_ITER = 76;
-  const JULIA_VISIBLE_FILL_MIN = 0.055;
+  const JULIA_VISIBLE_FILL_MIN = .055;
   const JULIA_VIEW_ATTEMPTS = 14;
   const JULIA_SHAPE_SCALE_FAILSAFE = 1.16;
   const JULIA_ZOOM_MIN = 0.24;
