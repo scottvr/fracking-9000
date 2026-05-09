@@ -1,0 +1,322 @@
+(() => {
+  'use strict';
+
+function createFractalRenderer(glCtx) {
+  const maxInstances = 220;
+  const floatsPerInstance = 12;
+  const maxWarpBullets = 18;
+
+  const vertexSource = `#version 300 es
+    precision highp float;
+    layout(location=0) in vec2 a_pos;
+    layout(location=1) in vec2 i_center;
+    layout(location=2) in float i_radius;
+    layout(location=3) in float i_spin;
+    layout(location=4) in vec3 i_fractal;
+    layout(location=5) in float i_palette;
+    layout(location=6) in float i_sizeNorm;
+    layout(location=7) in float i_mode;
+    layout(location=8) in vec2 i_juliaC;
+
+    uniform vec2 u_resolution;
+
+    out vec2 v_local;
+    out vec2 v_world;
+    out vec3 v_fractal;
+    out float v_palette;
+    out float v_sizeNorm;
+    out float v_spin;
+    out float v_mode;
+    out vec2 v_juliaC;
+
+    void main() {
+      float c = cos(i_spin);
+      float s = sin(i_spin);
+      mat2 rot = mat2(c, -s, s, c);
+      vec2 world = i_center + rot * (a_pos * i_radius);
+      vec2 clip = (world / u_resolution) * 2.0 - 1.0;
+      clip.y *= -1.0;
+      gl_Position = vec4(clip, 0.0, 1.0);
+
+      v_local = a_pos;
+      v_world = world;
+      v_fractal = i_fractal;
+      v_palette = i_palette;
+      v_sizeNorm = i_sizeNorm;
+      v_spin = i_spin;
+      v_mode = i_mode;
+      v_juliaC = i_juliaC;
+    }
+  `;
+
+  const fragmentSource = `#version 300 es
+    precision highp float;
+    in vec2 v_local;
+    in vec2 v_world;
+    in vec3 v_fractal;
+    in float v_palette;
+    in float v_sizeNorm;
+    in float v_spin;
+    in float v_mode;
+    in vec2 v_juliaC;
+
+    uniform float u_time;
+    uniform int u_warpCount;
+    uniform vec3 u_warpBullets[${maxWarpBullets}];
+    out vec4 outColor;
+
+    vec3 palette(float t, float seed) {
+      vec3 a = vec3(0.26, 0.30, 0.36);
+      vec3 b = vec3(0.62, 0.50, 0.28);
+      vec3 c = vec3(0.74, 0.92, 0.98);
+    vec3 d = vec3(0.10 + seed * 0.31, 0.25 + seed * 0.19, 0.61 + seed * 0.16);
+    return a + b * cos(6.28318 * (c * t + d));
+    }
+
+    float chromaOf(vec3 color) {
+      float hi = max(max(color.r, color.g), color.b);
+      float lo = min(min(color.r, color.g), color.b);
+      return hi - lo;
+    }
+
+    void main() {
+      float r = length(v_local);
+      bool isJulia = v_mode > 0.5;
+      float ang = atan(v_local.y, v_local.x);
+      float edgeNoise = 0.12 * sin(7.0 * ang + v_palette * 11.0 + v_spin * 0.4)
+                      + 0.07 * sin(13.0 * ang + v_palette * 17.0);
+      float edge = 1.0 + edgeNoise;
+      // Mandelbrot keeps the rock shell; Julia derives visible silhouette from iteration field.
+      if (!isJulia && r > edge) {
+        discard;
+      }
+      if (isJulia && r > 1.22) {
+        discard;
+      }
+
+      vec2 p = isJulia ? v_local : (v_local / edge);
+      float c = cos(v_spin * 0.25 + u_time * 0.02);
+      float s = sin(v_spin * 0.25 + u_time * 0.02);
+      mat2 frot = mat2(c, -s, s, c);
+      vec2 samplePoint = v_fractal.xy + frot * p * v_fractal.z;
+      float warpEnergy = 0.0;
+      vec2 warpOffset = vec2(0.0);
+      for (int i = 0; i < ${maxWarpBullets}; i++) {
+        if (i >= u_warpCount) break;
+        vec2 d = v_world - u_warpBullets[i].xy;
+        float dist2 = dot(d, d) + 1.0;
+        float influence = u_warpBullets[i].z / (1.0 + dist2 * 0.00085);
+        vec2 tangent = vec2(-d.y, d.x) * inversesqrt(dist2);
+        warpOffset += tangent * influence * 0.045;
+        warpEnergy += influence;
+      }
+      samplePoint += warpOffset;
+
+      vec2 cplx = samplePoint;
+      vec2 z = vec2(0.0);
+      if (isJulia) {
+        z = samplePoint;
+        vec2 cDrift = vec2(
+          sin(u_time * 0.19 + v_palette * 8.3) * 0.0042,
+          cos(u_time * 0.17 + v_palette * 6.7) * 0.0042
+        );
+        cplx = v_juliaC + cDrift;
+      }
+
+      int maxIter = int(mix(54.0, 108.0, v_sizeNorm));
+      int iBreak = maxIter;
+      for (int i = 0; i < 120; i++) {
+        if (i >= maxIter) break;
+        float x = z.x * z.x - z.y * z.y + cplx.x;
+        float y = 2.0 * z.x * z.y + cplx.y;
+        z = vec2(x, y);
+        if (dot(z, z) > 4.0) {
+          iBreak = i;
+          break;
+        }
+      }
+
+      float iterRatio = float(iBreak) / float(maxIter);
+      float t = fract(iterRatio + warpEnergy * 0.022);
+      vec3 inside = vec3(0.09, 0.11, 0.15);
+      vec3 outside = palette(pow(t, 0.82), v_palette);
+      vec3 color = mix(outside, inside, step(float(maxIter - 1), float(iBreak)));
+
+      float edgeForEffects = isJulia ? mix(0.84, 1.03, iterRatio) : edge;
+      float glow = smoothstep(edgeForEffects + 0.16, 0.0, r);
+      float rim = smoothstep(edgeForEffects - 0.12, edgeForEffects, r);
+      color *= 0.96 + glow * 0.46;
+      color += rim * vec3(0.46, 0.28, 0.10);
+      color += vec3(0.04, 0.02, 0.07) * min(1.0, warpEnergy * 0.55);
+      color += vec3(0.03, 0.03, 0.04);
+      float colorChroma = chromaOf(color);
+      if (colorChroma < 0.12) {
+        vec3 accent = palette(fract(v_palette * 1.73 + iterRatio * 0.33), fract(v_palette + 0.37));
+        float fixAmount = smoothstep(0.12, 0.0, colorChroma);
+        color = mix(color, accent + vec3(0.05, 0.03, 0.02), 0.16 + fixAmount * 0.52);
+      }
+
+      float alpha = smoothstep(edge + 0.06, edge - 0.05, r);
+      if (isJulia) {
+        float boundaryBand = smoothstep(0.36, 0.78, iterRatio) * (1.0 - smoothstep(0.88, 0.997, iterRatio));
+        float interior = step(float(maxIter - 1), float(iBreak));
+        float radialFade = smoothstep(1.22, 0.88, r);
+        float filament = 0.65 + 0.35 * sin((samplePoint.x - samplePoint.y) * 18.0 + v_palette * 6.28318 + u_time * 0.32);
+        float interiorGate = mix(0.08, 0.28, clamp(filament, 0.0, 1.0));
+        alpha = max(boundaryBand * 1.35, interior * interiorGate) * radialFade;
+        color += vec3(0.06, 0.05, 0.08) * boundaryBand;
+      }
+      outColor = vec4(color, alpha);
+    }
+  `;
+
+  function compile(type, src) {
+    const shader = glCtx.createShader(type);
+    glCtx.shaderSource(shader, src);
+    glCtx.compileShader(shader);
+    if (!glCtx.getShaderParameter(shader, glCtx.COMPILE_STATUS)) {
+      throw new Error(glCtx.getShaderInfoLog(shader) || 'Shader compile failed');
+    }
+    return shader;
+  }
+
+  const vs = compile(glCtx.VERTEX_SHADER, vertexSource);
+  const fs = compile(glCtx.FRAGMENT_SHADER, fragmentSource);
+  const program = glCtx.createProgram();
+  glCtx.attachShader(program, vs);
+  glCtx.attachShader(program, fs);
+  glCtx.linkProgram(program);
+  if (!glCtx.getProgramParameter(program, glCtx.LINK_STATUS)) {
+    throw new Error(glCtx.getProgramInfoLog(program) || 'Shader link failed');
+  }
+  glCtx.deleteShader(vs);
+  glCtx.deleteShader(fs);
+
+  const vao = glCtx.createVertexArray();
+  glCtx.bindVertexArray(vao);
+
+  const quad = glCtx.createBuffer();
+  glCtx.bindBuffer(glCtx.ARRAY_BUFFER, quad);
+  glCtx.bufferData(glCtx.ARRAY_BUFFER, new Float32Array([
+    -1, -1,
+     1, -1,
+    -1,  1,
+     1,  1
+  ]), glCtx.STATIC_DRAW);
+  glCtx.enableVertexAttribArray(0);
+  glCtx.vertexAttribPointer(0, 2, glCtx.FLOAT, false, 0, 0);
+
+  const instances = glCtx.createBuffer();
+  glCtx.bindBuffer(glCtx.ARRAY_BUFFER, instances);
+  glCtx.bufferData(glCtx.ARRAY_BUFFER, maxInstances * floatsPerInstance * 4, glCtx.DYNAMIC_DRAW);
+
+  glCtx.enableVertexAttribArray(1);
+  glCtx.vertexAttribPointer(1, 2, glCtx.FLOAT, false, floatsPerInstance * 4, 0);
+  glCtx.vertexAttribDivisor(1, 1);
+
+  glCtx.enableVertexAttribArray(2);
+  glCtx.vertexAttribPointer(2, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 2 * 4);
+  glCtx.vertexAttribDivisor(2, 1);
+
+  glCtx.enableVertexAttribArray(3);
+  glCtx.vertexAttribPointer(3, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 3 * 4);
+  glCtx.vertexAttribDivisor(3, 1);
+
+  glCtx.enableVertexAttribArray(4);
+  glCtx.vertexAttribPointer(4, 3, glCtx.FLOAT, false, floatsPerInstance * 4, 4 * 4);
+  glCtx.vertexAttribDivisor(4, 1);
+
+  glCtx.enableVertexAttribArray(5);
+  glCtx.vertexAttribPointer(5, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 7 * 4);
+  glCtx.vertexAttribDivisor(5, 1);
+
+  glCtx.enableVertexAttribArray(6);
+  glCtx.vertexAttribPointer(6, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 8 * 4);
+  glCtx.vertexAttribDivisor(6, 1);
+
+  glCtx.enableVertexAttribArray(7);
+  glCtx.vertexAttribPointer(7, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 9 * 4);
+  glCtx.vertexAttribDivisor(7, 1);
+
+  glCtx.enableVertexAttribArray(8);
+  glCtx.vertexAttribPointer(8, 2, glCtx.FLOAT, false, floatsPerInstance * 4, 10 * 4);
+  glCtx.vertexAttribDivisor(8, 1);
+
+  glCtx.bindVertexArray(null);
+  glCtx.enable(glCtx.BLEND);
+  glCtx.blendFunc(glCtx.SRC_ALPHA, glCtx.ONE_MINUS_SRC_ALPHA);
+
+  const uResolution = glCtx.getUniformLocation(program, 'u_resolution');
+  const uTime = glCtx.getUniformLocation(program, 'u_time');
+  const uWarpCount = glCtx.getUniformLocation(program, 'u_warpCount');
+  const uWarpBullets = glCtx.getUniformLocation(program, 'u_warpBullets[0]');
+
+  const data = new Float32Array(maxInstances * floatsPerInstance);
+  const warpData = new Float32Array(maxWarpBullets * 3);
+  let viewportW = 0;
+  let viewportH = 0;
+
+  function resize(pixelW, pixelH) {
+    viewportW = pixelW;
+    viewportH = pixelH;
+  }
+
+  function render(list, timeSec, dpr, warpBullets = []) {
+    glCtx.viewport(0, 0, viewportW, viewportH);
+    glCtx.clearColor(0, 0, 0, 0);
+    glCtx.clear(glCtx.COLOR_BUFFER_BIT);
+
+    if (!list || list.length === 0) return;
+
+    const count = Math.min(list.length, maxInstances);
+    for (let i = 0; i < count; i++) {
+      const a = list[i];
+      const o = i * floatsPerInstance;
+      data[o + 0] = a.x * dpr;
+      data[o + 1] = a.y * dpr;
+      data[o + 2] = a.r * dpr;
+      data[o + 3] = a.angle + a.frot;
+      data[o + 4] = a.fx;
+      data[o + 5] = a.fy;
+      data[o + 6] = a.fzoom;
+      data[o + 7] = a.fseed;
+      data[o + 8] = Math.min(1, a.sizeKey / 4);
+      data[o + 9] = a.mode || 0;
+      data[o + 10] = a.jx || 0;
+      data[o + 11] = a.jy || 0;
+    }
+
+    const warpCount = Math.min(warpBullets.length, maxWarpBullets);
+    for (let i = 0; i < warpCount; i++) {
+      const b = warpBullets[i];
+      const o = i * 3;
+      warpData[o + 0] = b.x * dpr;
+      warpData[o + 1] = b.y * dpr;
+      warpData[o + 2] = 0.7 + (1 - b.life) * 0.9;
+    }
+    for (let i = warpCount; i < maxWarpBullets; i++) {
+      const o = i * 3;
+      warpData[o + 0] = 0;
+      warpData[o + 1] = 0;
+      warpData[o + 2] = 0;
+    }
+
+    glCtx.useProgram(program);
+    glCtx.uniform2f(uResolution, viewportW, viewportH);
+    glCtx.uniform1f(uTime, timeSec);
+    glCtx.uniform1i(uWarpCount, warpCount);
+    glCtx.uniform3fv(uWarpBullets, warpData);
+    glCtx.bindVertexArray(vao);
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, instances);
+    glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, data.subarray(0, count * floatsPerInstance));
+    glCtx.drawArraysInstanced(glCtx.TRIANGLE_STRIP, 0, 4, count);
+    glCtx.bindVertexArray(null);
+  }
+
+  return { resize, render };
+}
+
+  window.FrackingFractalRenderer = {
+    create: createFractalRenderer
+  };
+})();

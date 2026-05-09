@@ -8,13 +8,18 @@
   const ctx = canvas.getContext('2d');
   const fractalCanvas = document.getElementById('fractal-layer');
   const gl = fractalCanvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: false });
+  const fractalRendererFactory = (window.FrackingFractalRenderer && typeof window.FrackingFractalRenderer.create === 'function')
+    ? window.FrackingFractalRenderer.create
+    : null;
   let fractalRenderer = null;
-  if (gl) {
+  if (gl && fractalRendererFactory) {
     try {
-      fractalRenderer = createFractalRenderer(gl);
+      fractalRenderer = fractalRendererFactory(gl);
     } catch (err) {
       console.warn('Mandelbrot asteroid renderer unavailable, using vector fallback.', err);
     }
+  } else if (gl && !fractalRendererFactory) {
+    console.warn('Fractal renderer module missing; using vector fallback.');
   }
 
   const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -50,83 +55,66 @@
   // ============================================================
   // AUDIO (Web Audio synth — beeps and boops)
   // ============================================================
-  let audioCtx = null;
-  function ensureAudio() {
-    if (!audioCtx) {
-      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
-      catch(e) { audioCtx = null; }
-    }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-  }
-
-  function beep(freq, dur, type = 'square', vol = 0.08) {
-    if (!audioCtx) return;
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, audioCtx.currentTime);
-    g.gain.setValueAtTime(vol, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
-    o.connect(g).connect(audioCtx.destination);
-    o.start();
-    o.stop(audioCtx.currentTime + dur);
-  }
-
-  function noise(dur, vol = 0.15) {
-    if (!audioCtx) return;
-    const bufSize = Math.floor(audioCtx.sampleRate * dur);
-    const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
-    const g = audioCtx.createGain();
-    g.gain.value = vol;
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 800;
-    src.connect(filter).connect(g).connect(audioCtx.destination);
-    src.start();
-  }
-
-  function sweepDown(f1, f2, dur, vol = 0.1) {
-    if (!audioCtx) return;
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f1, audioCtx.currentTime);
-    o.frequency.exponentialRampToValueAtTime(f2, audioCtx.currentTime + dur);
-    g.gain.setValueAtTime(vol, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
-    o.connect(g).connect(audioCtx.destination);
-    o.start();
-    o.stop(audioCtx.currentTime + dur);
-  }
-
-  const sfx = {
-    fire: () => beep(880, 0.08, 'square', 0.05),
-    thrust: () => { if (!audioCtx) return; noise(0.05, 0.04); },
-    bangLarge: () => { sweepDown(160, 40, 0.4, 0.15); noise(0.3, 0.12); },
-    bangMedium: () => { sweepDown(220, 60, 0.3, 0.12); noise(0.2, 0.1); },
-    bangSmall: () => { sweepDown(320, 100, 0.2, 0.1); noise(0.15, 0.08); },
-    death: () => { sweepDown(400, 50, 0.7, 0.18); noise(0.5, 0.15); },
-    hyper: () => { for (let i = 0; i < 6; i++) setTimeout(() => beep(200 + Math.random()*800, 0.05, 'sawtooth', 0.06), i*30); },
-    saucerLarge: null,
-    saucerSmall: null,
-    saucerFire: () => beep(660, 0.08, 'sawtooth', 0.06),
-    extraLife: () => { [523, 659, 784, 1046].forEach((f,i) => setTimeout(()=>beep(f,0.1,'square',0.07), i*70)); }
-  };
-
-  // background "heartbeat" — classic asteroids vibe
+  const audioSystem = (window.FrackingAudio && typeof window.FrackingAudio.create === 'function')
+    ? window.FrackingAudio.create()
+    : {
+        ensureAudio: () => {},
+        heartbeatPulse: () => {},
+        sfx: (window.FrackingAudio && typeof window.FrackingAudio.createNoopSfx === 'function')
+          ? window.FrackingAudio.createNoopSfx()
+          : {
+              fire: () => {}, thrust: () => {}, bangLarge: () => {}, bangMedium: () => {},
+              bangSmall: () => {}, death: () => {}, hyper: () => {}, saucerLarge: null,
+              saucerSmall: null, saucerFire: () => {}, extraLife: () => {}
+            }
+      };
+  const ensureAudio = audioSystem.ensureAudio;
+  const heartbeatPulse = audioSystem.heartbeatPulse;
+  const sfx = audioSystem.sfx;
+  // background "heartbeat" — tuned from measured Asteroids speaker captures/spectra 
+  const HEARTBEAT_LOW_HZ = 88.2;
+  const HEARTBEAT_HIGH_HZ = 93.8;
+  const HEARTBEAT_PULSE_SEC = 0.102;
+  const HEARTBEAT_ATTACK_SEC = 0.0012;
+  const HEARTBEAT_DECAY_SEC = 0.061;
   let beatHi = false;
   let beatInterval = 1.0;
   let beatTimer = 0;
+
+  function measureBeatDanger() {
+    if (!ship || !ship.alive || W <= 0 || H <= 0) return 0;
+    let nearest = Math.min(W, H);
+
+    for (const a of asteroids) {
+      const dx0 = Math.abs(a.x - ship.x);
+      const dy0 = Math.abs(a.y - ship.y);
+      const dx = Math.min(dx0, W - dx0);
+      const dy = Math.min(dy0, H - dy0);
+      const d = Math.hypot(dx, dy) - (a.r + ship.r);
+      if (d < nearest) nearest = d;
+    }
+
+    for (const b of saucerBullets) {
+      const dx0 = Math.abs(b.x - ship.x);
+      const dy0 = Math.abs(b.y - ship.y);
+      const dx = Math.min(dx0, W - dx0);
+      const dy = Math.min(dy0, H - dy0);
+      const d = Math.hypot(dx, dy) - (b.r + ship.r);
+      if (d < nearest) nearest = d;
+    }
+
+    const dangerRadius = Math.min(W, H) * 0.34;
+    return 1 - Math.max(0, Math.min(1, nearest / dangerRadius));
+  }
+
   function updateBeat(dt) {
     beatTimer += dt;
     if (beatTimer >= beatInterval) {
       beatTimer = 0;
       if (state === 'playing') {
-        beep(beatHi ? 110 : 90, 0.1, 'sine', 0.05);
+        const freq = beatHi ? HEARTBEAT_HIGH_HZ : HEARTBEAT_LOW_HZ;
+        const level = 0.046 + Math.min(0.022, (wave - 1) * 0.0011);
+        heartbeatPulse(freq, { level, pulseSec: HEARTBEAT_PULSE_SEC, attackSec: HEARTBEAT_ATTACK_SEC, decaySec: HEARTBEAT_DECAY_SEC });
         beatHi = !beatHi;
       }
     }
@@ -229,11 +217,26 @@
   const MAX_BULLETS = 8; // power-of-two ammo ceiling
   const FIRE_COOLDOWN_BASE = 0.04;
   const FIRE_PATTERN = [1, 2, 1, 4, 1, 2, 1, 8];
-  const SHIP_FRACTAL_CLASS = 'sierpinski'; // 'sierpinski' | 'mandelbrot_outline'
-  const ASTEROID_FRACTAL_CLASS = 'mandelbrot'; // 'mandelbrot' | 'julia'
+  const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
+  const FRACTALOID_CLASS = 'julia'; // 'mandelbrot' | 'julia'
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
-  const ASTEROID_FRACTAL_CLASSES = ['mandelbrot', 'julia'];
-  const ASTEROID_CLASS_MODES = { mandelbrot: 0, julia: 1 };
+  const FRACTALOID_CLASSES = ['mandelbrot', 'julia'];
+  const FRACTALOID_CLASS_MODES = { mandelbrot: 0, julia: 1 };
+  const shipIconAsset = window.FrackingShipIcon || null;
+  const SHIP_ICON_VIEWBOX = shipIconAsset && shipIconAsset.viewBox
+    ? shipIconAsset.viewBox
+    : { x: 1.1, y: 0.45, w: 5.6, h: 5.6 };
+  const SHIP_ICON_STROKE_WIDTH = shipIconAsset && typeof shipIconAsset.strokeWidth === 'number'
+    ? shipIconAsset.strokeWidth
+    : 0.23;
+  let shipIconPath = null;
+  if (typeof Path2D === 'function' && shipIconAsset && typeof shipIconAsset.pathD === 'string') {
+    try {
+      shipIconPath = new Path2D(shipIconAsset.pathD);
+    } catch (err) {
+      shipIconPath = null;
+    }
+  }
   const JULIA_CONSTANTS = [
     { x: -0.8, y: 0.156 },
     { x: -0.4, y: 0.6 },
@@ -241,12 +244,19 @@
     { x: -0.7269, y: 0.1889 },
     { x: -0.74543, y: 0.11301 }
   ];
+  const JULIA_AREA_TARGET_FILL = 0.66;
+  const JULIA_AREA_MIN_SCALE = 1.08;
+  const JULIA_AREA_MAX_SCALE = 1.46;
+  const JULIA_AREA_SCALE_BLEND = 0.88;
+  const JULIA_AREA_SAMPLE_GRID = 17;
+  const JULIA_AREA_MAX_ITER = 76;
+  const juliaAreaScaleCache = new Map();
 
-  const ASTEROID_SIZES = { 4: 74, 3: 44, 2: 26, 1: 14 }; // size key -> radius
-  const ASTEROID_SCORE = { 4: 420, 3: 20, 2: 50, 1: 100 };
-  const ASTEROID_BASE_SPEED = 40;
-  const ASTEROID_GROWTH_LIFE = { 4: 36, 3: 22, 2: 16, 1: 11 };
-  const ASTEROID_GROWTH_SCALE = { 4: 2.2, 3: 1.36, 2: 1.52, 1: 1.7 };
+  const FRACTALOID_SIZES = { 4: 74, 3: 44, 2: 26, 1: 14 }; // size key -> radius
+  const FRACTALOID_SCORE = { 4: 420, 3: 20, 2: 50, 1: 100 };
+  const FRACTALOID_BASE_SPEED = 40;
+  const FRACTALOID_GROWTH_LIFE = { 4: 36, 3: 22, 2: 16, 1: 11 };
+  const FRACTALOID_GROWTH_SCALE = { 4: 2.2, 3: 1.36, 2: 1.52, 1: 1.7 };
   const BOSS_WAVE_INTERVAL = 5;
   const BOSS_BASE_HP = 6;
   const SHOCKWAVE_LIFE = 0.62;
@@ -269,8 +279,130 @@
   function randSign() { return Math.random() < 0.5 ? -1 : 1; }
 
   function fract(v) { return v - Math.floor(v); }
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+  function smoothstep(edge0, edge1, x) {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
   function waveNoise(w, salt) { return fract(Math.sin(w * 127.1 + salt * 311.7) * 43758.5453123); }
   function waveRange(w, salt, min, max) { return min + (max - min) * waveNoise(w, salt); }
+  function paletteRgbAt(t, seed) {
+    const tau = Math.PI * 2;
+    const a0 = 0.26, a1 = 0.30, a2 = 0.36;
+    const b0 = 0.62, b1 = 0.50, b2 = 0.28;
+    const c0 = 0.74, c1 = 0.92, c2 = 0.98;
+    const d0 = 0.10 + seed * 0.31;
+    const d1 = 0.25 + seed * 0.19;
+    const d2 = 0.61 + seed * 0.16;
+    return [
+      a0 + b0 * Math.cos(tau * (c0 * t + d0)),
+      a1 + b1 * Math.cos(tau * (c1 * t + d1)),
+      a2 + b2 * Math.cos(tau * (c2 * t + d2))
+    ];
+  }
+
+  function paletteVibranceScore(seed) {
+    const samples = [0.06, 0.19, 0.33, 0.51, 0.74, 0.91];
+    let chromaSum = 0;
+    let minChroma = Infinity;
+    let lumaMin = Infinity;
+    let lumaMax = -Infinity;
+    for (const t of samples) {
+      const [r, g, b] = paletteRgbAt(t, seed);
+      const hi = Math.max(r, g, b);
+      const lo = Math.min(r, g, b);
+      const chroma = hi - lo;
+      const luma = r * 0.2126 + g * 0.7152 + b * 0.0722;
+      chromaSum += chroma;
+      minChroma = Math.min(minChroma, chroma);
+      lumaMin = Math.min(lumaMin, luma);
+      lumaMax = Math.max(lumaMax, luma);
+    }
+    const avgChroma = chromaSum / samples.length;
+    const lumaSpan = lumaMax - lumaMin;
+    return avgChroma * 0.7 + minChroma * 0.9 + lumaSpan * 0.4;
+  }
+
+  function pickVibrantPaletteSeed(seedHint = Math.random()) {
+    const norm = (v) => fract(fract(v) + 1);
+    const threshold = 0.28;
+    const candidates = [
+      norm(seedHint),
+      norm(seedHint + 0.137),
+      norm(seedHint + 0.319),
+      norm(seedHint + 0.618),
+      Math.random(),
+      Math.random()
+    ];
+
+    let bestSeed = candidates[0];
+    let bestScore = -Infinity;
+    for (const seed of candidates) {
+      const score = paletteVibranceScore(seed);
+      if (score > bestScore) {
+        bestScore = score;
+        bestSeed = seed;
+      }
+      if (score >= threshold) return seed;
+    }
+    return bestSeed;
+  }
+
+  function estimateJuliaVisualFill(jx, jy, fzoom) {
+    let alphaSum = 0;
+    let sampleCount = 0;
+    const grid = JULIA_AREA_SAMPLE_GRID;
+    const maxIter = JULIA_AREA_MAX_ITER;
+
+    for (let gy = 0; gy < grid; gy++) {
+      const y = ((gy + 0.5) / grid) * 2 - 1;
+      for (let gx = 0; gx < grid; gx++) {
+        const x = ((gx + 0.5) / grid) * 2 - 1;
+        const r = Math.hypot(x, y);
+        if (r > 1.22) continue;
+
+        let zx = x * fzoom;
+        let zy = y * fzoom;
+        let iBreak = maxIter;
+        for (let i = 0; i < maxIter; i++) {
+          const x2 = zx * zx - zy * zy + jx;
+          const y2 = 2 * zx * zy + jy;
+          zx = x2;
+          zy = y2;
+          if (zx * zx + zy * zy > 4) {
+            iBreak = i;
+            break;
+          }
+        }
+
+        const iterRatio = iBreak / maxIter;
+        const boundaryBand = smoothstep(0.36, 0.78, iterRatio) * (1 - smoothstep(0.88, 0.997, iterRatio));
+        const interior = iBreak >= (maxIter - 1) ? 1 : 0;
+        const radialFade = smoothstep(1.22, 0.88, r);
+        const filament = 0.65 + 0.35 * Math.sin((x - y) * 18 + jx * 2.4 + jy * 3.1);
+        const interiorGate = 0.08 + 0.20 * Math.max(0, Math.min(1, filament));
+        const alpha = Math.max(boundaryBand * 1.35, interior * interiorGate) * radialFade;
+        alphaSum += alpha;
+        sampleCount++;
+      }
+    }
+
+    if (sampleCount === 0) return 0.45;
+    return alphaSum / sampleCount;
+  }
+
+  function getJuliaAreaScale(jx, jy, fzoom) {
+    const key = `${Math.round(jx * 220)}:${Math.round(jy * 220)}:${Math.round(fzoom * 110)}`;
+    const cached = juliaAreaScaleCache.get(key);
+    if (cached != null) return cached;
+
+    const fill = Math.max(0.08, estimateJuliaVisualFill(jx, jy, fzoom));
+    const rawScale = Math.sqrt(JULIA_AREA_TARGET_FILL / fill);
+    const blended = 1 + (rawScale - 1) * JULIA_AREA_SCALE_BLEND;
+    const finalScale = clamp(blended, JULIA_AREA_MIN_SCALE, JULIA_AREA_MAX_SCALE);
+    juliaAreaScaleCache.set(key, finalScale);
+    return finalScale;
+  }
 
   function makeWaveProfile(w) {
     const genome = WAVE_GENOMES[(w - 1) % WAVE_GENOMES.length];
@@ -295,8 +427,8 @@
     return SHIP_FRACTAL_CLASSES.includes(SHIP_FRACTAL_CLASS) ? SHIP_FRACTAL_CLASS : 'sierpinski';
   }
 
-  function getAsteroidFractalClass() {
-    return ASTEROID_FRACTAL_CLASSES.includes(ASTEROID_FRACTAL_CLASS) ? ASTEROID_FRACTAL_CLASS : 'mandelbrot';
+  function getFractaloidClass() {
+    return FRACTALOID_CLASSES.includes(FRACTALOID_CLASS) ? FRACTALOID_CLASS : 'mandelbrot';
   }
 
   function pickJuliaConstant(profile, sizeKey, seedBias = 0) {
@@ -332,293 +464,6 @@
     return { x, y };
   }
 
-  function createFractalRenderer(glCtx) {
-    const maxInstances = 220;
-    const floatsPerInstance = 12;
-    const maxWarpBullets = 18;
-
-    const vertexSource = `#version 300 es
-      precision highp float;
-      layout(location=0) in vec2 a_pos;
-      layout(location=1) in vec2 i_center;
-      layout(location=2) in float i_radius;
-      layout(location=3) in float i_spin;
-      layout(location=4) in vec3 i_fractal;
-      layout(location=5) in float i_palette;
-      layout(location=6) in float i_sizeNorm;
-      layout(location=7) in float i_mode;
-      layout(location=8) in vec2 i_juliaC;
-
-      uniform vec2 u_resolution;
-
-      out vec2 v_local;
-      out vec2 v_world;
-      out vec3 v_fractal;
-      out float v_palette;
-      out float v_sizeNorm;
-      out float v_spin;
-      out float v_mode;
-      out vec2 v_juliaC;
-
-      void main() {
-        float c = cos(i_spin);
-        float s = sin(i_spin);
-        mat2 rot = mat2(c, -s, s, c);
-        vec2 world = i_center + rot * (a_pos * i_radius);
-        vec2 clip = (world / u_resolution) * 2.0 - 1.0;
-        clip.y *= -1.0;
-        gl_Position = vec4(clip, 0.0, 1.0);
-
-        v_local = a_pos;
-        v_world = world;
-        v_fractal = i_fractal;
-        v_palette = i_palette;
-        v_sizeNorm = i_sizeNorm;
-        v_spin = i_spin;
-        v_mode = i_mode;
-        v_juliaC = i_juliaC;
-      }
-    `;
-
-    const fragmentSource = `#version 300 es
-      precision highp float;
-      in vec2 v_local;
-      in vec2 v_world;
-      in vec3 v_fractal;
-      in float v_palette;
-      in float v_sizeNorm;
-      in float v_spin;
-      in float v_mode;
-      in vec2 v_juliaC;
-
-      uniform float u_time;
-      uniform int u_warpCount;
-      uniform vec3 u_warpBullets[${maxWarpBullets}];
-      out vec4 outColor;
-
-      vec3 palette(float t, float seed) {
-        vec3 a = vec3(0.26, 0.30, 0.36);
-        vec3 b = vec3(0.62, 0.50, 0.28);
-        vec3 c = vec3(0.74, 0.92, 0.98);
-        vec3 d = vec3(0.10 + seed * 0.31, 0.25 + seed * 0.19, 0.61 + seed * 0.16);
-        return a + b * cos(6.28318 * (c * t + d));
-      }
-
-      void main() {
-        float r = length(v_local);
-        float ang = atan(v_local.y, v_local.x);
-        float edgeNoise = 0.12 * sin(7.0 * ang + v_palette * 11.0 + v_spin * 0.4)
-                        + 0.07 * sin(13.0 * ang + v_palette * 17.0);
-        float edge = 1.0 + edgeNoise;
-        if (r > edge) {
-          discard;
-        }
-
-        vec2 p = v_local / edge;
-        float c = cos(v_spin * 0.25 + u_time * 0.02);
-        float s = sin(v_spin * 0.25 + u_time * 0.02);
-        mat2 frot = mat2(c, -s, s, c);
-        vec2 samplePoint = v_fractal.xy + frot * p * v_fractal.z;
-        float warpEnergy = 0.0;
-        vec2 warpOffset = vec2(0.0);
-        for (int i = 0; i < ${maxWarpBullets}; i++) {
-          if (i >= u_warpCount) break;
-          vec2 d = v_world - u_warpBullets[i].xy;
-          float dist2 = dot(d, d) + 1.0;
-          float influence = u_warpBullets[i].z / (1.0 + dist2 * 0.00085);
-          vec2 tangent = vec2(-d.y, d.x) * inversesqrt(dist2);
-          warpOffset += tangent * influence * 0.045;
-          warpEnergy += influence;
-        }
-        samplePoint += warpOffset;
-
-        vec2 cplx = samplePoint;
-        vec2 z = vec2(0.0);
-        if (v_mode > 0.5) {
-          z = samplePoint;
-          vec2 cDrift = vec2(
-            sin(u_time * 0.19 + v_palette * 8.3) * 0.0042,
-            cos(u_time * 0.17 + v_palette * 6.7) * 0.0042
-          );
-          cplx = v_juliaC + cDrift;
-        }
-
-        int maxIter = int(mix(54.0, 108.0, v_sizeNorm));
-        int iBreak = maxIter;
-        for (int i = 0; i < 120; i++) {
-          if (i >= maxIter) break;
-          float x = z.x * z.x - z.y * z.y + cplx.x;
-          float y = 2.0 * z.x * z.y + cplx.y;
-          z = vec2(x, y);
-          if (dot(z, z) > 4.0) {
-            iBreak = i;
-            break;
-          }
-        }
-
-        float t = float(iBreak) / float(maxIter);
-        t = fract(t + warpEnergy * 0.022);
-        vec3 inside = vec3(0.09, 0.11, 0.15);
-        vec3 outside = palette(pow(t, 0.82), v_palette);
-        vec3 color = mix(outside, inside, step(float(maxIter - 1), float(iBreak)));
-
-        float glow = smoothstep(edge + 0.16, 0.0, r);
-        float rim = smoothstep(edge - 0.12, edge, r);
-        color *= 0.96 + glow * 0.46;
-        color += rim * vec3(0.46, 0.28, 0.10);
-        color += vec3(0.04, 0.02, 0.07) * min(1.0, warpEnergy * 0.55);
-        color += vec3(0.03, 0.03, 0.04);
-
-        float alpha = smoothstep(edge + 0.06, edge - 0.05, r);
-        outColor = vec4(color, alpha);
-      }
-    `;
-
-    function compile(type, src) {
-      const shader = glCtx.createShader(type);
-      glCtx.shaderSource(shader, src);
-      glCtx.compileShader(shader);
-      if (!glCtx.getShaderParameter(shader, glCtx.COMPILE_STATUS)) {
-        throw new Error(glCtx.getShaderInfoLog(shader) || 'Shader compile failed');
-      }
-      return shader;
-    }
-
-    const vs = compile(glCtx.VERTEX_SHADER, vertexSource);
-    const fs = compile(glCtx.FRAGMENT_SHADER, fragmentSource);
-    const program = glCtx.createProgram();
-    glCtx.attachShader(program, vs);
-    glCtx.attachShader(program, fs);
-    glCtx.linkProgram(program);
-    if (!glCtx.getProgramParameter(program, glCtx.LINK_STATUS)) {
-      throw new Error(glCtx.getProgramInfoLog(program) || 'Shader link failed');
-    }
-    glCtx.deleteShader(vs);
-    glCtx.deleteShader(fs);
-
-    const vao = glCtx.createVertexArray();
-    glCtx.bindVertexArray(vao);
-
-    const quad = glCtx.createBuffer();
-    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, quad);
-    glCtx.bufferData(glCtx.ARRAY_BUFFER, new Float32Array([
-      -1, -1,
-       1, -1,
-      -1,  1,
-       1,  1
-    ]), glCtx.STATIC_DRAW);
-    glCtx.enableVertexAttribArray(0);
-    glCtx.vertexAttribPointer(0, 2, glCtx.FLOAT, false, 0, 0);
-
-    const instances = glCtx.createBuffer();
-    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, instances);
-    glCtx.bufferData(glCtx.ARRAY_BUFFER, maxInstances * floatsPerInstance * 4, glCtx.DYNAMIC_DRAW);
-
-    glCtx.enableVertexAttribArray(1);
-    glCtx.vertexAttribPointer(1, 2, glCtx.FLOAT, false, floatsPerInstance * 4, 0);
-    glCtx.vertexAttribDivisor(1, 1);
-
-    glCtx.enableVertexAttribArray(2);
-    glCtx.vertexAttribPointer(2, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 2 * 4);
-    glCtx.vertexAttribDivisor(2, 1);
-
-    glCtx.enableVertexAttribArray(3);
-    glCtx.vertexAttribPointer(3, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 3 * 4);
-    glCtx.vertexAttribDivisor(3, 1);
-
-    glCtx.enableVertexAttribArray(4);
-    glCtx.vertexAttribPointer(4, 3, glCtx.FLOAT, false, floatsPerInstance * 4, 4 * 4);
-    glCtx.vertexAttribDivisor(4, 1);
-
-    glCtx.enableVertexAttribArray(5);
-    glCtx.vertexAttribPointer(5, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 7 * 4);
-    glCtx.vertexAttribDivisor(5, 1);
-
-    glCtx.enableVertexAttribArray(6);
-    glCtx.vertexAttribPointer(6, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 8 * 4);
-    glCtx.vertexAttribDivisor(6, 1);
-
-    glCtx.enableVertexAttribArray(7);
-    glCtx.vertexAttribPointer(7, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 9 * 4);
-    glCtx.vertexAttribDivisor(7, 1);
-
-    glCtx.enableVertexAttribArray(8);
-    glCtx.vertexAttribPointer(8, 2, glCtx.FLOAT, false, floatsPerInstance * 4, 10 * 4);
-    glCtx.vertexAttribDivisor(8, 1);
-
-    glCtx.bindVertexArray(null);
-    glCtx.enable(glCtx.BLEND);
-    glCtx.blendFunc(glCtx.SRC_ALPHA, glCtx.ONE_MINUS_SRC_ALPHA);
-
-    const uResolution = glCtx.getUniformLocation(program, 'u_resolution');
-    const uTime = glCtx.getUniformLocation(program, 'u_time');
-    const uWarpCount = glCtx.getUniformLocation(program, 'u_warpCount');
-    const uWarpBullets = glCtx.getUniformLocation(program, 'u_warpBullets[0]');
-
-    const data = new Float32Array(maxInstances * floatsPerInstance);
-    const warpData = new Float32Array(maxWarpBullets * 3);
-    let viewportW = 0;
-    let viewportH = 0;
-
-    function resize(pixelW, pixelH) {
-      viewportW = pixelW;
-      viewportH = pixelH;
-    }
-
-    function render(list, timeSec, dpr, warpBullets = []) {
-      glCtx.viewport(0, 0, viewportW, viewportH);
-      glCtx.clearColor(0, 0, 0, 0);
-      glCtx.clear(glCtx.COLOR_BUFFER_BIT);
-
-      if (!list || list.length === 0) return;
-
-      const count = Math.min(list.length, maxInstances);
-      for (let i = 0; i < count; i++) {
-        const a = list[i];
-        const o = i * floatsPerInstance;
-        data[o + 0] = a.x * dpr;
-        data[o + 1] = a.y * dpr;
-        data[o + 2] = a.r * dpr;
-        data[o + 3] = a.angle + a.frot;
-        data[o + 4] = a.fx;
-        data[o + 5] = a.fy;
-        data[o + 6] = a.fzoom;
-        data[o + 7] = a.fseed;
-        data[o + 8] = Math.min(1, a.sizeKey / 4);
-        data[o + 9] = a.mode || 0;
-        data[o + 10] = a.jx || 0;
-        data[o + 11] = a.jy || 0;
-      }
-
-      const warpCount = Math.min(warpBullets.length, maxWarpBullets);
-      for (let i = 0; i < warpCount; i++) {
-        const b = warpBullets[i];
-        const o = i * 3;
-        warpData[o + 0] = b.x * dpr;
-        warpData[o + 1] = b.y * dpr;
-        warpData[o + 2] = 0.7 + (1 - b.life) * 0.9;
-      }
-      for (let i = warpCount; i < maxWarpBullets; i++) {
-        const o = i * 3;
-        warpData[o + 0] = 0;
-        warpData[o + 1] = 0;
-        warpData[o + 2] = 0;
-      }
-
-      glCtx.useProgram(program);
-      glCtx.uniform2f(uResolution, viewportW, viewportH);
-      glCtx.uniform1f(uTime, timeSec);
-      glCtx.uniform1i(uWarpCount, warpCount);
-      glCtx.uniform3fv(uWarpBullets, warpData);
-      glCtx.bindVertexArray(vao);
-      glCtx.bindBuffer(glCtx.ARRAY_BUFFER, instances);
-      glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, data.subarray(0, count * floatsPerInstance));
-      glCtx.drawArraysInstanced(glCtx.TRIANGLE_STRIP, 0, 4, count);
-      glCtx.bindVertexArray(null);
-    }
-
-    return { resize, render };
-  }
 
   // ============================================================
   // SHIP
@@ -663,7 +508,7 @@
     drawSierpinski(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y, 2);
   }
 
-  function drawMandelbrotOutlineShipHull(sz) {
+  function drawLegacyMandelbrotOutlineShipHull(sz) {
     const sx = sz * 0.84;
     const sy = sz * 0.88;
     const xOff = -sz * 0.11;
@@ -692,6 +537,27 @@
       else ctx.lineTo(px, py);
     }
     ctx.stroke();
+  }
+
+  function drawMandelbrotOutlineShipHull(sz) {
+    if (!shipIconPath) {
+      drawLegacyMandelbrotOutlineShipHull(sz);
+      return;
+    }
+
+    const scale = (sz * 2.24) / SHIP_ICON_VIEWBOX.w;
+    const cx = SHIP_ICON_VIEWBOX.x + SHIP_ICON_VIEWBOX.w * 0.5;
+    const cy = SHIP_ICON_VIEWBOX.y + SHIP_ICON_VIEWBOX.h * 0.5;
+
+    ctx.save();
+    // KNIFE icon points opposite our ship forward vector; flip it to align barrel with bullet emission.
+    ctx.rotate(Math.PI);
+    ctx.translate(-sz * 0.02, 0);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+    ctx.lineWidth = SHIP_ICON_STROKE_WIDTH;
+    ctx.stroke(shipIconPath);
+    ctx.restore();
   }
 
   function drawShipHull(sz) {
@@ -725,11 +591,13 @@
     const sz = SHIP_SIZE * 1.08;
     drawShipHull(sz);
 
-    // small center spar so orientation stays obvious while moving fast
-    ctx.beginPath();
-    ctx.moveTo(-sz * 0.18, 0);
-    ctx.lineTo(sz * 0.62, 0);
-    ctx.stroke();
+    if (getShipFractalClass() !== 'mandelbrot_outline') {
+      // small center spar so orientation stays obvious while moving fast
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.18, 0);
+      ctx.lineTo(sz * 0.62, 0);
+      ctx.stroke();
+    }
 
     // thrust flame
     if (s.thrusting && Math.random() > 0.3) {
@@ -824,25 +692,30 @@
   }
 
   // ============================================================
-  // ASTEROIDS
+  // FRACTALOIDS
   // ============================================================
   function makeFractalSeed(sizeKey) {
     const profile = waveProfile || makeWaveProfile(wave);
     const spread = (sizeKey === 4 ? 0.16 : sizeKey === 3 ? 0.11 : sizeKey === 2 ? 0.07 : 0.05) * profile.spreadMul;
-    const className = getAsteroidFractalClass();
-    const mode = ASTEROID_CLASS_MODES[className];
-    const julia = mode === ASTEROID_CLASS_MODES.julia
+    const className = getFractaloidClass();
+    const mode = FRACTALOID_CLASS_MODES[className];
+    const julia = mode === FRACTALOID_CLASS_MODES.julia
       ? pickJuliaConstant(profile, sizeKey)
       : { jx: 0, jy: 0 };
+    const fzoom = profile.zoomBase + Math.random() * profile.zoomVariance;
+    const shapeScale = mode === FRACTALOID_CLASS_MODES.julia
+      ? getJuliaAreaScale(julia.jx, julia.jy, fzoom)
+      : 1;
     return {
       fx: profile.focusX + rand(-spread, spread),
       fy: profile.focusY + rand(-spread, spread),
-      fzoom: profile.zoomBase + Math.random() * profile.zoomVariance,
-      fseed: fract(profile.seedBias + Math.random() * 0.43),
+      fzoom,
+      fseed: pickVibrantPaletteSeed(profile.seedBias + Math.random() * 0.43),
       frot: Math.random() * Math.PI * 2,
       mode,
       jx: julia.jx,
-      jy: julia.jy
+      jy: julia.jy,
+      shapeScale
     };
   }
 
@@ -861,32 +734,39 @@
     }
     const tx = -ny;
     const ty = nx;
+    const mode = parent.mode != null ? parent.mode : FRACTALOID_CLASS_MODES[getFractaloidClass()];
+    const isJulia = mode === FRACTALOID_CLASS_MODES.julia;
     const parentSpan = Math.max(parent.fzoom, parent.baseFzoom * 0.55);
-    const radial = parentSpan * (0.34 + Math.random() * 0.28);
-    const tangent = parentSpan * rand(-0.25, 0.25);
-    const mode = parent.mode != null ? parent.mode : ASTEROID_CLASS_MODES[getAsteroidFractalClass()];
-    const julia = mode === ASTEROID_CLASS_MODES.julia
+    const radial = parentSpan * (isJulia ? (0.10 + Math.random() * 0.16) : (0.34 + Math.random() * 0.28));
+    const tangent = parentSpan * (isJulia ? rand(-0.11, 0.11) : rand(-0.25, 0.25));
+    const julia = isJulia
       ? {
           jx: (parent.jx || 0) + rand(-0.018, 0.018),
           jy: (parent.jy || 0) + rand(-0.018, 0.018)
         }
       : { jx: 0, jy: 0 };
+    const fzoom = parent.fzoom * (isJulia ? (0.74 + Math.random() * 0.18) : (0.5 + Math.random() * 0.15));
+    const shapeScale = mode === FRACTALOID_CLASS_MODES.julia
+      ? getJuliaAreaScale(julia.jx, julia.jy, fzoom)
+      : 1;
     return {
       fx: parent.fx + nx * radial + tx * tangent,
       fy: parent.fy + ny * radial + ty * tangent,
-      fzoom: parent.fzoom * (0.5 + Math.random() * 0.15),
-      fseed: fract(parent.fseed + profile.paletteDrift + rand(0.04, 0.2)),
+      fzoom,
+      fseed: pickVibrantPaletteSeed(parent.fseed + profile.paletteDrift + rand(0.04, 0.2)),
       frot: parent.frot + rand(-0.9, 0.9),
       mode,
       jx: julia.jx,
-      jy: julia.jy
+      jy: julia.jy,
+      shapeScale
     };
   }
 
-  function makeAsteroid(x, y, sizeKey, speedBoost = 0, parent = null, hitPoint = null, opts = null) {
+  function makeFractaloid(x, y, sizeKey, speedBoost = 0, parent = null, hitPoint = null, opts = null) {
     const options = opts || {};
     const profile = waveProfile || makeWaveProfile(wave);
-    const r = ASTEROID_SIZES[sizeKey];
+    const fractal = parent ? deriveFractalChild(parent, hitPoint) : makeFractalSeed(sizeKey);
+    const r = FRACTALOID_SIZES[sizeKey] * (fractal.shapeScale || 1);
     // generate jagged polygon
     const verts = [];
     const n = 10 + Math.floor(Math.random() * 4);
@@ -895,13 +775,12 @@
       const variance = 0.4 + Math.random() * 0.5;
       verts.push({ a, d: r * variance });
     }
-    const speed = (ASTEROID_BASE_SPEED + speedBoost + Math.random() * 30) * profile.speedMul;
+    const speed = (FRACTALOID_BASE_SPEED + speedBoost + Math.random() * 30) * profile.speedMul;
     const dir = Math.random() * Math.PI * 2;
-    const fractal = parent ? deriveFractalChild(parent, hitPoint) : makeFractalSeed(sizeKey);
     const jitter = parent ? parent.r * 0.2 : 0;
     const growthStart = parent ? 0.7 : 0.82;
-    const growthMax = ASTEROID_GROWTH_SCALE[sizeKey] * profile.growthMul * rand(1.02, 1.13);
-    const lifeSpan = (ASTEROID_GROWTH_LIFE[sizeKey] * rand(0.9, 1.12)) / profile.growthRate;
+    const growthMax = FRACTALOID_GROWTH_SCALE[sizeKey] * profile.growthMul * rand(1.02, 1.13);
+    const lifeSpan = (FRACTALOID_GROWTH_LIFE[sizeKey] * rand(0.9, 1.12)) / profile.growthRate;
     const baseFzoom = fractal.fzoom;
     const zoomRate = profile.zoomRate * rand(0.9, 1.1);
     const isBoss = !!options.isBoss || sizeKey === 4;
@@ -935,7 +814,8 @@
       frot: fractal.frot,
       mode: fractal.mode,
       jx: fractal.jx,
-      jy: fractal.jy
+      jy: fractal.jy,
+      shapeScale: fractal.shapeScale || 1
     };
   }
 
@@ -946,7 +826,7 @@
     if (isBossWave) {
       const bossSpawn = edgeSpawnPoint(40);
       asteroids.push(
-        makeAsteroid(
+        makeFractaloid(
           bossSpawn.x,
           bossSpawn.y,
           4,
@@ -959,7 +839,7 @@
       const escorts = Math.min(2 + Math.floor(w / 10), 4);
       for (let i = 0; i < escorts; i++) {
         const p = edgeSpawnPoint(0);
-        asteroids.push(makeAsteroid(p.x, p.y, 3, w * 4.5));
+        asteroids.push(makeFractaloid(p.x, p.y, 3, w * 4.5));
       }
       return;
     }
@@ -967,11 +847,11 @@
     const count = Math.min(4 + w, 11);
     for (let i = 0; i < count; i++) {
       const p = edgeSpawnPoint(0);
-      asteroids.push(makeAsteroid(p.x, p.y, 3, w * 4));
+      asteroids.push(makeFractaloid(p.x, p.y, 3, w * 4));
     }
   }
 
-  function drawAsteroid(a) {
+  function drawFractaloid(a) {
     ctx.save();
     ctx.translate(a.x, a.y);
     ctx.rotate(a.angle);
@@ -992,15 +872,15 @@
     ctx.restore();
   }
 
-  function drawAsteroids(timeSec, warpBullets = []) {
+  function drawFractaloids(timeSec, warpBullets = []) {
     if (fractalRenderer) {
       fractalRenderer.render(asteroids, timeSec, DPR, warpBullets);
       return;
     }
-    for (const a of asteroids) drawAsteroid(a);
+    for (const a of asteroids) drawFractaloid(a);
   }
 
-  function updateAsteroid(a, dt) {
+  function updateFractaloid(a, dt) {
     a.x += a.vx * dt;
     a.y += a.vy * dt;
     a.angle += a.spin * dt;
@@ -1017,44 +897,44 @@
     wrap(a);
   }
 
-  function damageAsteroid(a, hitPoint, grantScore) {
+  function damageFractaloid(a, hitPoint, grantScore) {
     if (a.hp > 1) {
       a.hp -= 1;
       a.fseed = fract(a.fseed + 0.14 + Math.random() * 0.2);
       a.age = Math.min(a.lifeSpan, a.age + a.lifeSpan * 0.08);
       spawnShockwave(a.x, a.y, a.r * 0.66, a.fseed || 0);
       explode(a.x, a.y, 8, 0.45);
-      if (grantScore) score += Math.max(8, Math.floor((ASTEROID_SCORE[a.sizeKey] || 40) * 0.12));
+      if (grantScore) score += Math.max(8, Math.floor((FRACTALOID_SCORE[a.sizeKey] || 40) * 0.12));
       return false;
     }
 
-    splitAsteroid(a, hitPoint, grantScore);
+    splitFractaloid(a, hitPoint, grantScore);
     return true;
   }
 
-  function splitAsteroid(a, hitPoint = null, grantScore = true) {
+  function splitFractaloid(a, hitPoint = null, grantScore = true) {
     spawnShockwave(a.x, a.y, a.r, a.fseed || 0);
-    if (grantScore) score += ASTEROID_SCORE[a.sizeKey];
+    if (grantScore) score += FRACTALOID_SCORE[a.sizeKey];
     if (a.sizeKey === 4) {
       sfx.bangLarge();
       explode(a.x, a.y, 30, 1.9);
       spawnShockwave(a.x, a.y, a.r * 1.2, a.fseed || 0);
       for (let i = 0; i < 3; i++) {
-        asteroids.push(makeAsteroid(a.x, a.y, 3, wave * 6.2, a, hitPoint));
+        asteroids.push(makeFractaloid(a.x, a.y, 3, wave * 6.2, a, hitPoint));
       }
       for (let i = 0; i < 2; i++) {
-        asteroids.push(makeAsteroid(a.x, a.y, 2, wave * 6.8, a, hitPoint));
+        asteroids.push(makeFractaloid(a.x, a.y, 2, wave * 6.8, a, hitPoint));
       }
     } else if (a.sizeKey === 3) {
       sfx.bangLarge();
       explode(a.x, a.y, 14, 1.0);
-      asteroids.push(makeAsteroid(a.x, a.y, 2, wave * 4, a, hitPoint));
-      asteroids.push(makeAsteroid(a.x, a.y, 2, wave * 4, a, hitPoint));
+      asteroids.push(makeFractaloid(a.x, a.y, 2, wave * 4, a, hitPoint));
+      asteroids.push(makeFractaloid(a.x, a.y, 2, wave * 4, a, hitPoint));
     } else if (a.sizeKey === 2) {
       sfx.bangMedium();
       explode(a.x, a.y, 10, 0.8);
-      asteroids.push(makeAsteroid(a.x, a.y, 1, wave * 4, a, hitPoint));
-      asteroids.push(makeAsteroid(a.x, a.y, 1, wave * 4, a, hitPoint));
+      asteroids.push(makeFractaloid(a.x, a.y, 1, wave * 4, a, hitPoint));
+      asteroids.push(makeFractaloid(a.x, a.y, 1, wave * 4, a, hitPoint));
     } else {
       sfx.bangSmall();
       explode(a.x, a.y, 8, 0.6);
@@ -1301,7 +1181,7 @@
         const a = asteroids[j];
         if (dist2(b, a) < a.r * a.r) {
           bullets.splice(i, 1);
-          const destroyed = damageAsteroid(a, b, true);
+          const destroyed = damageFractaloid(a, b, true);
           if (destroyed) asteroids.splice(j, 1);
           checkExtraLife();
           break;
@@ -1327,7 +1207,7 @@
     if (ship && ship.alive && ship.invuln <= 0) {
       for (const a of asteroids) {
         if (dist2(ship, a) < (a.r + ship.r) * (a.r + ship.r)) {
-          const destroyed = damageAsteroid(a, ship, true);
+          const destroyed = damageFractaloid(a, ship, true);
           if (destroyed) asteroids.splice(asteroids.indexOf(a), 1);
           killShip();
           return;
@@ -1358,7 +1238,7 @@
         const a = asteroids[j];
         if (dist2(b, a) < a.r * a.r) {
           saucerBullets.splice(i, 1);
-          const destroyed = damageAsteroid(a, b, false);
+          const destroyed = damageFractaloid(a, b, false);
           if (destroyed) asteroids.splice(j, 1);
           break;
         }
@@ -1383,6 +1263,9 @@
     lives = 3;
     wave = 1;
     nextExtraLife = 10000;
+    beatHi = false;
+    beatTimer = 0;
+    beatInterval = 1.0;
     bullets = [];
     asteroids = [];
     particles = [];
@@ -1471,18 +1354,20 @@
     drawStars(totalTime);
 
     if (state === 'playing' || state === 'dying' || state === 'wavebreak') {
-      // dynamic beat speed by remaining asteroid count
-      const baseInterval = 1.0;
-      const minInterval = 0.3;
-      const t = Math.min(1, asteroids.length / 12);
-      beatInterval = minInterval + (baseInterval - minInterval) * t;
+      // dynamic heartbeat: speeds up as waves escalate and danger increases
+      const baseInterval = Math.max(0.52, 1.02 - Math.min(0.44, (wave - 1) * 0.022));
+      const minInterval = Math.max(0.14, 0.32 - Math.min(0.14, (wave - 1) * 0.007));
+      const remainingFactor = Math.min(1, asteroids.length / 12);
+      const dangerFactor = measureBeatDanger();
+      const chaseFactor = Math.max(1 - remainingFactor, dangerFactor);
+      beatInterval = baseInterval - (baseInterval - minInterval) * chaseFactor;
       updateBeat(dt);
 
       if (state === 'playing') {
         updateShip(ship, dt);
       }
       // asteroids and saucer always move
-      for (const a of asteroids) updateAsteroid(a, dt);
+      for (const a of asteroids) updateFractaloid(a, dt);
 
       saucerTimer -= dt;
       if (!saucer && saucerTimer <= 0 && state === 'playing') {
@@ -1498,7 +1383,7 @@
       if (state === 'playing') checkCollisions();
 
       // draw
-      drawAsteroids(totalTime, saucerBullets);
+      drawFractaloids(totalTime, saucerBullets);
       drawShockwaves();
       drawSaucer();
       if (state === 'playing') drawShip(ship);
@@ -1553,13 +1438,13 @@
       // animated demo asteroids on title screen
       if (asteroids.length === 0) {
         for (let i = 0; i < 5; i++) {
-          asteroids.push(makeAsteroid(rand(0,W), rand(0,H), 3));
+          asteroids.push(makeFractaloid(rand(0,W), rand(0,H), 3));
         }
       }
-      for (const a of asteroids) updateAsteroid(a, dt);
-      drawAsteroids(totalTime, []);
+      for (const a of asteroids) updateFractaloid(a, dt);
+      drawFractaloids(totalTime, []);
     } else if (fractalRenderer) {
-      drawAsteroids(totalTime, []);
+      drawFractaloids(totalTime, []);
     }
 
     requestAnimationFrame(frame);

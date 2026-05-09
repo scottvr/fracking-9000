@@ -6,7 +6,7 @@ Part of the [sloopygames.com](https://sloopygames.com) collection.
 
 ## Play
 
-Open `index.html` in any modern browser. No build step is required; the game is a single HTML file that loads optional Google Fonts from the web.
+Open `index.html` in any modern browser. No build step is required; the game runs from static HTML, CSS, and vanilla JavaScript files and loads optional Google Fonts from the web.
 
 ## How to Play
 
@@ -35,14 +35,14 @@ Open `index.html` in any modern browser. No build step is required; the game is 
 - Enemy saucers, score bonuses, and extra lives.
 - CRT-style scanlines, starfield backdrop, and synthesized arcade audio.
 - Mobile touch controls with browser-safe fullscreen layout.
-- Single-file HTML5 Canvas game.
+- Zero-build HTML5 Canvas game with separated index.html, styles/game.css, and scripts/game.js files.
 
 ## Fractal Class Toggles
 
 Set these constants near the top of `index.html` to swap visual classes without refactoring:
 
 - `SHIP_FRACTAL_CLASS`: `'sierpinski'` or `'mandelbrot_outline'`
-- `ASTEROID_FRACTAL_CLASS`: `'mandelbrot'` or `'julia'`
+- `FRACTALOID_CLASS`: `'mandelbrot'` or `'julia'`
 
 ## Tech
 
