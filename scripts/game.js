@@ -123,6 +123,7 @@
   let saucerBullets = [];
   let saucerTimer = 0;
   let waveProfile = null;
+  let activeFractaloidClass = 'tau';
 
   // Tunable constants (classic-ish)
   const SHIP_SIZE = 22;
@@ -136,11 +137,105 @@
   const FIRE_COOLDOWN_BASE = 0.04;
   const FIRE_PATTERN = [1, 2, 1, 4, 1, 2, 1, 8];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
-  const FRACTALOID_CLASS = 'julia'; // 'mandelbrot' | 'julia'
+  const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia'
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
-  const FRACTALOID_CLASSES = ['mandelbrot', 'julia'];
-  const FRACTALOID_CLASS_MODES = { mandelbrot: 0, julia: 1 };
+  const FRACTALOID_CLASSES = ['tau', 'magnet', 'buffalo', 'tricorn', 'julia'];
+  const FRACTALOID_CLASS_SEQUENCE = ['tau', 'magnet', 'buffalo', 'tricorn', 'julia'];
+  const FRACTALOID_CLASS_MODES = {
+    tau: 0,
+    julia: 1,
+    magnet: 2,
+    buffalo: 3,
+    tricorn: 4,
+    mandelbrot: 0 // compatibility alias
+  };
+  const FRACTALOID_MODE_NAMES = {
+    0: 'tau',
+    1: 'julia',
+    2: 'magnet',
+    3: 'buffalo',
+    4: 'tricorn'
+  };
+  const FRACTALOID_CLASS_SPECS = {
+    tau: {
+      mode: FRACTALOID_CLASS_MODES.tau,
+      label: 'TAU BROT',
+      focusX: -0.222,
+      focusY: 0.003,
+      zoomBase: 0.92,
+      zoomVariance: 0.52,
+      zoomMin: 0.38,
+      zoomMax: 2.35,
+      spreadMul: 0.94,
+      waveZoomMul: 0.58,
+      childZoomMin: 0.62,
+      childZoomMax: 0.82,
+      childTangent: 0.21
+    },
+    julia: {
+      mode: FRACTALOID_CLASS_MODES.julia,
+      label: 'JULIA',
+      focusX: -0.7445,
+      focusY: 0.1318,
+      zoomBase: 1.62,
+      zoomVariance: 0.56,
+      zoomMin: 0.54,
+      zoomMax: 2.8,
+      spreadMul: 1.0,
+      waveZoomMul: 0.52,
+      childZoomMin: 0.74,
+      childZoomMax: 0.92,
+      childTangent: 0.11
+    },
+    magnet: {
+      mode: FRACTALOID_CLASS_MODES.magnet,
+      label: 'MAGNET',
+      focusX: 1.35,
+      focusY: 0.012,
+      zoomBase: 0.68,
+      zoomVariance: 0.38,
+      zoomMin: 0.26,
+      zoomMax: 1.55,
+      spreadMul: 0.58,
+      waveZoomMul: 0.56,
+      childZoomMin: 0.64,
+      childZoomMax: 0.86,
+      childTangent: 0.18
+    },
+    buffalo: {
+      mode: FRACTALOID_CLASS_MODES.buffalo,
+      label: 'BUFFALO',
+      focusX: -1.813978835021709,
+      focusY: -0.18926374819102731,
+      zoomBase: 1 / 10.7,
+      zoomVariance: 0.034,
+      zoomMin: 0.026,
+      zoomMax: 0.24,
+      spreadMul: 0.42,
+      waveZoomMul: 0.36,
+      childZoomMin: 0.68,
+      childZoomMax: 0.9,
+      childTangent: 0.16
+    },
+    tricorn: {
+      mode: FRACTALOID_CLASS_MODES.tricorn,
+      label: 'TRICORN',
+      focusX: -0.485,
+      focusY: 0.0,
+      zoomBase: 1.04,
+      zoomVariance: 0.56,
+      zoomMin: 0.34,
+      zoomMax: 2.2,
+      spreadMul: 0.84,
+      waveZoomMul: 0.6,
+      childZoomMin: 0.6,
+      childZoomMax: 0.84,
+      childTangent: 0.2
+    }
+  };
   const FRACTALOID_PALETTE_MODES = { cosmic: 0, ember: 1, firefly: 2, gold: 3, plasma: 4 };
+  const SAUCER_FRACTAL_CLASS = 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch'
+  const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch'];
   const shipIconAsset = window.FrackingShipIcon || null;
   const SHIP_ICON_VIEWBOX = shipIconAsset && shipIconAsset.viewBox
     ? shipIconAsset.viewBox
@@ -172,9 +267,17 @@
   const JULIA_VISIBLE_FILL_MIN = .055;
   const JULIA_VIEW_ATTEMPTS = 14;
   const JULIA_SHAPE_SCALE_FAILSAFE = 1.16;
-  const JULIA_ZOOM_MIN = 0.24;
+  const JULIA_ZOOM_MIN = 0.54;
   const JULIA_ZOOM_MAX = 2.8;
   const juliaAreaScaleCache = new Map();
+  const MANDEL_VIEW_ATTEMPTS = 10;
+  const MANDEL_SAMPLE_GRID = 13;
+  const MANDEL_MAX_ITER = 72;
+  const MANDEL_ESCAPE_TARGET = 0.42;
+  const MANDEL_ESCAPE_MIN = 0.16;
+  const MANDEL_ZOOM_MIN = 0.56;
+  const MANDEL_ZOOM_MAX = 2.9;
+  const MANDEL_ZOOM_FLOOR_STEPS = [0.9, 0.82, 0.74, 0.66, 0.58, 0.52, 0.46, 0.4];
 
   const FRACTALOID_SIZES = { 4: 74, 3: 44, 2: 26, 1: 14 }; // size key -> radius
   const FRACTALOID_SCORE = { 4: 420, 3: 20, 2: 50, 1: 100 };
@@ -184,7 +287,7 @@
   const BOSS_WAVE_INTERVAL = 5;
   const BOSS_BASE_HP = 6;
   const SHOCKWAVE_LIFE = 0.62;
-  const SHOCKWAVE_RADIUS_GAIN = 2.8;
+  const SHOCKWAVE_RADIUS_GAIN = 2.2;
   const SHOCKWAVE_WIDTH = 2.2;
   const WAVE_GENOMES = [
     { name: 'Filament', focusX: -0.7445, focusY: 0.1318, seedBias: 0.06, spread: 1.0, zoomBase: 1.62 },
@@ -379,6 +482,130 @@
     return bestSeed;
   }
 
+  function cPowReal(re, im, power) {
+    const r = Math.hypot(re, im);
+    if (r < 1e-9) return { re: 0, im: 0 };
+    const theta = Math.atan2(im, re);
+    const rp = Math.pow(r, power);
+    const pt = theta * power;
+    return { re: rp * Math.cos(pt), im: rp * Math.sin(pt) };
+  }
+
+  function cDiv(aRe, aIm, bRe, bIm) {
+    const denom = bRe * bRe + bIm * bIm;
+    if (denom < 1e-9) return { re: 1e6, im: 1e6 };
+    return {
+      re: (aRe * bRe + aIm * bIm) / denom,
+      im: (aIm * bRe - aRe * bIm) / denom
+    };
+  }
+
+  function estimateMandelbrotEscapeFill(mode, fx, fy, fzoom) {
+    let escapeCount = 0;
+    let sampleCount = 0;
+    const grid = MANDEL_SAMPLE_GRID;
+    const maxIter = MANDEL_MAX_ITER;
+    const tauPower = Math.PI * 2;
+
+    for (let gy = 0; gy < grid; gy++) {
+      const y = ((gy + 0.5) / grid) * 2 - 1;
+      for (let gx = 0; gx < grid; gx++) {
+        const x = ((gx + 0.5) / grid) * 2 - 1;
+        const r = Math.hypot(x, y);
+        if (r > 1.15) continue;
+
+        const cx = fx + x * fzoom;
+        const cy = fy + y * fzoom;
+        let zx = 0;
+        let zy = 0;
+        let escaped = 0;
+        for (let i = 0; i < maxIter; i++) {
+          let nx;
+          let ny;
+          if (mode === FRACTALOID_CLASS_MODES.tau) {
+            const zp = cPowReal(zx, zy, tauPower);
+            nx = zp.re + cx;
+            ny = zp.im + cy;
+          } else if (mode === FRACTALOID_CLASS_MODES.magnet) {
+            const z2x = zx * zx - zy * zy;
+            const z2y = 2 * zx * zy;
+            const numRe = z2x + cx - 1;
+            const numIm = z2y + cy;
+            const denRe = 2 * zx + cx - 2;
+            const denIm = 2 * zy + cy;
+            const q = cDiv(numRe, numIm, denRe, denIm);
+            nx = q.re * q.re - q.im * q.im;
+            ny = 2 * q.re * q.im;
+          } else if (mode === FRACTALOID_CLASS_MODES.buffalo) {
+            nx = Math.abs(zx * zx - zy * zy) + cx;
+            ny = Math.abs(2 * zx * zy) + cy;
+          } else if (mode === FRACTALOID_CLASS_MODES.tricorn) {
+            nx = zx * zx - zy * zy + cx;
+            ny = -2 * zx * zy + cy;
+          } else {
+            nx = zx * zx - zy * zy + cx;
+            ny = 2 * zx * zy + cy;
+          }
+          zx = nx;
+          zy = ny;
+          const bailout = mode === FRACTALOID_CLASS_MODES.magnet ? 10 : 4;
+          if (zx * zx + zy * zy > bailout * bailout) {
+            escaped = 1;
+            break;
+          }
+        }
+
+        escapeCount += escaped;
+        sampleCount++;
+      }
+    }
+
+    if (sampleCount === 0) return 0.5;
+    return escapeCount / sampleCount;
+  }
+
+  function tuneMandelbrotView(mode, fx, fy, fzoom, spread, attempts = MANDEL_VIEW_ATTEMPTS, zoomMin = MANDEL_ZOOM_MIN, zoomMax = MANDEL_ZOOM_MAX) {
+    let bestFx = fx;
+    let bestFy = fy;
+    let bestZoom = fzoom;
+    let bestEscape = estimateMandelbrotEscapeFill(mode, fx, fy, fzoom);
+    let bestScore = Math.abs(bestEscape - MANDEL_ESCAPE_TARGET)
+      + Math.max(0, MANDEL_ESCAPE_MIN - bestEscape) * 2.4;
+
+    for (let i = 0; i < attempts; i++) {
+      const jitter = spread * (0.7 + i * 0.15) + fzoom * 0.08;
+      const testFx = fx + rand(-jitter, jitter);
+      const testFy = fy + rand(-jitter, jitter);
+      const testZoom = clamp(fzoom * (0.72 + Math.random() * 0.74), zoomMin, zoomMax);
+      const escape = estimateMandelbrotEscapeFill(mode, testFx, testFy, testZoom);
+      const score = Math.abs(escape - MANDEL_ESCAPE_TARGET)
+        + Math.max(0, MANDEL_ESCAPE_MIN - escape) * 2.4;
+      if (score < bestScore) {
+        bestScore = score;
+        bestFx = testFx;
+        bestFy = testFy;
+        bestZoom = testZoom;
+        bestEscape = escape;
+        if (escape >= MANDEL_ESCAPE_MIN && Math.abs(escape - MANDEL_ESCAPE_TARGET) < 0.06) break;
+      }
+    }
+
+    return { fx: bestFx, fy: bestFy, fzoom: bestZoom, escape: bestEscape };
+  }
+
+  function deriveMandelZoomFloorRatio(mode, fx, fy, baseFzoom) {
+    let floor = MANDEL_ZOOM_FLOOR_STEPS[0];
+    for (const ratio of MANDEL_ZOOM_FLOOR_STEPS) {
+      const escape = estimateMandelbrotEscapeFill(mode, fx, fy, baseFzoom * ratio);
+      if (escape >= MANDEL_ESCAPE_MIN) {
+        floor = ratio;
+      } else {
+        break;
+      }
+    }
+    return floor;
+  }
+
   function estimateJuliaVisualFill(jx, jy, fx, fy, fzoom) {
     let alphaSum = 0;
     let sampleCount = 0;
@@ -494,8 +721,52 @@
     return SHIP_FRACTAL_CLASSES.includes(SHIP_FRACTAL_CLASS) ? SHIP_FRACTAL_CLASS : 'sierpinski';
   }
 
+  function getFractaloidClassSequence() {
+    const seq = FRACTALOID_CLASS_SEQUENCE.filter((name) => FRACTALOID_CLASSES.includes(name));
+    return seq.length ? seq : ['tau'];
+  }
+
+  function getFractaloidClassByMode(mode) {
+    return FRACTALOID_MODE_NAMES[mode] || 'tau';
+  }
+
+  function getFractaloidClassSpec(className) {
+    const key = FRACTALOID_CLASS_SPECS[className] ? className : 'tau';
+    return FRACTALOID_CLASS_SPECS[key] || FRACTALOID_CLASS_SPECS.tau;
+  }
+
+  function isJuliaMode(mode) {
+    return mode === FRACTALOID_CLASS_MODES.julia;
+  }
+
+  function resolveFractaloidClassForWave(w) {
+    if (FRACTALOID_CLASS === 'mandelbrot') return 'tau';
+    if (FRACTALOID_CLASSES.includes(FRACTALOID_CLASS)) return FRACTALOID_CLASS;
+    const seq = getFractaloidClassSequence();
+    return seq[(Math.max(1, w) - 1) % seq.length];
+  }
+
+  function setWaveFractaloidClass(w) {
+    activeFractaloidClass = resolveFractaloidClassForWave(w);
+  }
+
   function getFractaloidClass() {
-    return FRACTALOID_CLASSES.includes(FRACTALOID_CLASS) ? FRACTALOID_CLASS : 'mandelbrot';
+    return activeFractaloidClass;
+  }
+
+  function resolveSaucerFractalClass() {
+    if (SAUCER_FRACTAL_CLASSES.includes(SAUCER_FRACTAL_CLASS) && SAUCER_FRACTAL_CLASS !== 'cycle') {
+      return SAUCER_FRACTAL_CLASS;
+    }
+    if (SAUCER_FRACTAL_CLASS === 'cycle') {
+      return Math.random() < 0.5 ? 'sierpinski' : 'koch';
+    }
+    return 'classic';
+  }
+
+  function fractaloidClassLabel(className) {
+    const spec = getFractaloidClassSpec(className);
+    return spec.label || 'FRACTAL';
   }
 
   function pickJuliaConstant(profile, sizeKey, seedBias = 0) {
@@ -760,23 +1031,52 @@
   // ============================================================
   function makeFractalSeed(sizeKey, isBoss = false) {
     const profile = waveProfile || makeWaveProfile(wave);
-    const spread = (sizeKey === 4 ? 0.16 : sizeKey === 3 ? 0.11 : sizeKey === 2 ? 0.07 : 0.05) * profile.spreadMul;
+    const baseSpread = (sizeKey === 4 ? 0.16 : sizeKey === 3 ? 0.11 : sizeKey === 2 ? 0.07 : 0.05);
     const className = getFractaloidClass();
-    const mode = FRACTALOID_CLASS_MODES[className];
-    const isJulia = mode === FRACTALOID_CLASS_MODES.julia;
+    const classSpec = getFractaloidClassSpec(className);
+    const mode = classSpec.mode;
+    const isJulia = isJuliaMode(mode);
+    const spread = baseSpread * profile.spreadMul * (classSpec.spreadMul || 1);
     const julia = isJulia
       ? pickJuliaConstant(profile, sizeKey)
       : { jx: 0, jy: 0 };
 
-    let fx = profile.focusX + rand(-spread, spread);
-    let fy = profile.focusY + rand(-spread, spread);
-    let fzoom = profile.zoomBase + Math.random() * profile.zoomVariance;
+    let fx;
+    let fy;
+    let fzoom;
+    let mZoomFloorRatio = null;
 
     if (isJulia) {
+      fx = profile.focusX + rand(-spread, spread);
+      fy = profile.focusY + rand(-spread, spread);
+      fzoom = profile.zoomBase + Math.random() * profile.zoomVariance;
       const tuned = tuneJuliaView(julia.jx, julia.jy, fx, fy, fzoom);
       fx = tuned.fx;
       fy = tuned.fy;
       fzoom = tuned.fzoom;
+    } else {
+      const waveZoom = 1 + Math.min(0.9, (wave - 1) * 0.045) * (classSpec.waveZoomMul || 0.56);
+      fx = classSpec.focusX + rand(-spread, spread);
+      fy = classSpec.focusY + rand(-spread, spread);
+      fzoom = clamp(
+        (classSpec.zoomBase + Math.random() * classSpec.zoomVariance) / waveZoom,
+        classSpec.zoomMin,
+        classSpec.zoomMax
+      );
+      const tuned = tuneMandelbrotView(
+        mode,
+        fx,
+        fy,
+        fzoom,
+        spread,
+        MANDEL_VIEW_ATTEMPTS,
+        classSpec.zoomMin,
+        classSpec.zoomMax
+      );
+      fx = tuned.fx;
+      fy = tuned.fy;
+      fzoom = tuned.fzoom;
+      mZoomFloorRatio = deriveMandelZoomFloorRatio(mode, fx, fy, fzoom);
     }
 
     const shapeScale = isJulia
@@ -784,6 +1084,7 @@
       : 1;
     const paletteMode = pickFractaloidPaletteMode(mode, isBoss, null);
     return {
+      className,
       fx,
       fy,
       fzoom,
@@ -793,7 +1094,8 @@
       paletteMode,
       jx: julia.jx,
       jy: julia.jy,
-      shapeScale
+      shapeScale,
+      mZoomFloorRatio
     };
   }
 
@@ -812,11 +1114,14 @@
     }
     const tx = -ny;
     const ty = nx;
-    const mode = parent.mode != null ? parent.mode : FRACTALOID_CLASS_MODES[getFractaloidClass()];
-    const isJulia = mode === FRACTALOID_CLASS_MODES.julia;
+    const mode = parent.mode != null ? parent.mode : getFractaloidClassSpec(getFractaloidClass()).mode;
+    const className = parent.className || getFractaloidClassByMode(mode);
+    const classSpec = getFractaloidClassSpec(className);
+    const isJulia = isJuliaMode(mode);
     const parentSpan = Math.max(parent.fzoom, parent.baseFzoom * 0.55);
-    const radial = parentSpan * (isJulia ? (0.10 + Math.random() * 0.16) : (0.34 + Math.random() * 0.28));
-    const tangent = parentSpan * (isJulia ? rand(-0.11, 0.11) : rand(-0.25, 0.25));
+    const tangentAmp = classSpec.childTangent != null ? classSpec.childTangent : 0.2;
+    const radial = parentSpan * (isJulia ? (0.10 + Math.random() * 0.16) : (0.24 + Math.random() * 0.24));
+    const tangent = parentSpan * (isJulia ? rand(-0.11, 0.11) : rand(-tangentAmp, tangentAmp));
     const julia = isJulia
       ? {
           jx: (parent.jx || 0) + rand(-0.018, 0.018),
@@ -825,12 +1130,33 @@
       : { jx: 0, jy: 0 };
     let fx = parent.fx + nx * radial + tx * tangent;
     let fy = parent.fy + ny * radial + ty * tangent;
-    let fzoom = parent.fzoom * (isJulia ? (0.74 + Math.random() * 0.18) : (0.5 + Math.random() * 0.15));
+    let fzoom = parent.fzoom * (
+      isJulia
+        ? (0.74 + Math.random() * 0.18)
+        : (classSpec.childZoomMin + Math.random() * (classSpec.childZoomMax - classSpec.childZoomMin))
+    );
+    let mZoomFloorRatio = parent.mZoomFloorRatio != null ? parent.mZoomFloorRatio : null;
     if (isJulia) {
       const tuned = tuneJuliaView(julia.jx, julia.jy, fx, fy, fzoom, JULIA_VIEW_ATTEMPTS + 4);
       fx = tuned.fx;
       fy = tuned.fy;
       fzoom = tuned.fzoom;
+    } else {
+      fzoom = clamp(fzoom, classSpec.zoomMin, classSpec.zoomMax);
+      const tuned = tuneMandelbrotView(
+        mode,
+        fx,
+        fy,
+        fzoom,
+        parentSpan * 0.24,
+        MANDEL_VIEW_ATTEMPTS + 3,
+        classSpec.zoomMin,
+        classSpec.zoomMax
+      );
+      fx = tuned.fx;
+      fy = tuned.fy;
+      fzoom = tuned.fzoom;
+      mZoomFloorRatio = deriveMandelZoomFloorRatio(mode, fx, fy, fzoom);
     }
     const shapeScale = isJulia
       ? getJuliaAreaScale(julia.jx, julia.jy, fx, fy, fzoom)
@@ -838,6 +1164,7 @@
     const parentPaletteMode = parent.paletteMode != null ? parent.paletteMode : null;
     const paletteMode = pickFractaloidPaletteMode(mode, isBoss || parent.isBoss, parentPaletteMode);
     return {
+      className,
       fx,
       fy,
       fzoom,
@@ -847,7 +1174,8 @@
       paletteMode,
       jx: julia.jx,
       jy: julia.jy,
-      shapeScale
+      shapeScale,
+      mZoomFloorRatio
     };
   }
 
@@ -900,18 +1228,21 @@
       fx: fractal.fx,
       fy: fractal.fy,
       baseFzoom,
-      fzoom: baseFzoom * 1.08,
+      fzoom: isJuliaMode(fractal.mode) ? baseFzoom * 1.08 : baseFzoom,
       fseed: fractal.fseed,
       frot: fractal.frot,
+      className: fractal.className || getFractaloidClassByMode(fractal.mode),
       mode: fractal.mode,
       paletteMode: fractal.paletteMode != null ? fractal.paletteMode : FRACTALOID_PALETTE_MODES.cosmic,
       jx: fractal.jx,
       jy: fractal.jy,
-      shapeScale: fractal.shapeScale || 1
+      shapeScale: fractal.shapeScale || 1,
+      mZoomFloorRatio: fractal.mZoomFloorRatio != null ? fractal.mZoomFloorRatio : null
     };
   }
 
   function spawnWave(w) {
+    setWaveFractaloidClass(w);
     waveProfile = makeWaveProfile(w);
     fractaloids = [];
     const isBossWave = w % BOSS_WAVE_INTERVAL === 0;
@@ -981,11 +1312,16 @@
     const growthT = Math.pow(lifeT, 0.78);
     const scale = a.growthStart + (a.growthMax - a.growthStart) * growthT;
     a.r = a.baseR * scale;
-    const isJulia = a.mode === FRACTALOID_CLASS_MODES.julia;
-    const zoomDrop = isJulia ? 0.34 : 0.56;
-    const zoomFloor = isJulia ? 0.48 : 0.22;
-    const zoomRatio = Math.max(zoomFloor, 1.08 - growthT * (zoomDrop * a.zoomRate));
-    a.fzoom = a.baseFzoom * zoomRatio;
+    const isJulia = isJuliaMode(a.mode);
+    if (isJulia) {
+      const zoomDrop = 0.34;
+      const zoomFloor = 0.48;
+      const zoomRatio = Math.max(zoomFloor, 1.08 - growthT * (zoomDrop * a.zoomRate));
+      a.fzoom = a.baseFzoom * zoomRatio;
+    } else {
+      // Non-Julia modes stay lock-step: world-space size grows while the complex-plane window stays stable.
+      a.fzoom = a.baseFzoom;
+    }
     const hpT = a.maxHp > 1 ? (1 - a.hp / a.maxHp) : 0;
     const cycleBoost = a.isBoss ? (1.4 + hpT * 2.8 + growthT * 1.7) : 1;
     a.fseed = fract(a.fseed + dt * a.seedCycleRate * cycleBoost);
@@ -1053,7 +1389,8 @@
       isSmall,
       cfg,
       fireTimer: cfg.fireRate * 0.6,
-      directionTimer: rand(1.5, 3)
+      directionTimer: rand(1.5, 3),
+      shapeClass: resolveSaucerFractalClass()
     };
   }
 
@@ -1104,29 +1441,83 @@
     sfx.saucerFire();
   }
 
+  function drawKochSegment(x1, y1, x2, y2, depth) {
+    if (depth <= 0) {
+      ctx.lineTo(x2, y2);
+      return;
+    }
+    const dx = (x2 - x1) / 3;
+    const dy = (y2 - y1) / 3;
+    const ax = x1 + dx;
+    const ay = y1 + dy;
+    const bx = x1 + dx * 2;
+    const by = y1 + dy * 2;
+    const px = ax + dx * 0.5 - dy * 0.86602540378;
+    const py = ay + dy * 0.5 + dx * 0.86602540378;
+
+    drawKochSegment(x1, y1, ax, ay, depth - 1);
+    drawKochSegment(ax, ay, px, py, depth - 1);
+    drawKochSegment(px, py, bx, by, depth - 1);
+    drawKochSegment(bx, by, x2, y2, depth - 1);
+  }
+
+  function drawKochSnowflake(radius, depth) {
+    const p1 = { x: 0, y: -radius };
+    const p2 = { x: -radius * 0.866, y: radius * 0.5 };
+    const p3 = { x: radius * 0.866, y: radius * 0.5 };
+
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    drawKochSegment(p1.x, p1.y, p2.x, p2.y, depth);
+    drawKochSegment(p2.x, p2.y, p3.x, p3.y, depth);
+    drawKochSegment(p3.x, p3.y, p1.x, p1.y, depth);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
   function drawSaucer() {
     if (!saucer) return;
     ctx.save();
     ctx.translate(saucer.x, saucer.y);
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     const r = saucer.r;
-    // classic vector ufo
-    ctx.beginPath();
-    ctx.moveTo(-r, 0);
-    ctx.lineTo(-r*0.5, -r*0.4);
-    ctx.lineTo(r*0.5, -r*0.4);
-    ctx.lineTo(r, 0);
-    ctx.lineTo(r*0.5, r*0.4);
-    ctx.lineTo(-r*0.5, r*0.4);
-    ctx.closePath();
-    ctx.moveTo(-r, 0); ctx.lineTo(r, 0);
-    // dome
-    ctx.moveTo(-r*0.5, -r*0.4);
-    ctx.lineTo(-r*0.25, -r*0.75);
-    ctx.lineTo(r*0.25, -r*0.75);
-    ctx.lineTo(r*0.5, -r*0.4);
-    ctx.stroke();
+    const saucerClass = saucer.shapeClass || 'classic';
+    if (saucerClass === 'sierpinski') {
+      const s = r * 1.08;
+      const depth = saucer.isSmall ? 2 : 3;
+      drawSierpinski(0, -s * 0.84, -s * 0.92, s * 0.72, s * 0.92, s * 0.72, depth);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.48, r * 0.22);
+      ctx.lineTo(r * 0.48, r * 0.22);
+      ctx.stroke();
+    } else if (saucerClass === 'koch') {
+      const depth = saucer.isSmall ? 1 : 2;
+      drawKochSnowflake(r * 0.94, depth);
+      ctx.beginPath();
+      ctx.arc(0, r * 0.08, r * 0.2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // classic vector ufo
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(-r * 0.5, -r * 0.4);
+      ctx.lineTo(r * 0.5, -r * 0.4);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(r * 0.5, r * 0.4);
+      ctx.lineTo(-r * 0.5, r * 0.4);
+      ctx.closePath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      // dome
+      ctx.moveTo(-r * 0.5, -r * 0.4);
+      ctx.lineTo(-r * 0.25, -r * 0.75);
+      ctx.lineTo(r * 0.25, -r * 0.75);
+      ctx.lineTo(r * 0.5, -r * 0.4);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1409,8 +1800,9 @@
     for (let i = 0; i < lives; i++) livesStr += '^';
     document.getElementById('lives').textContent = livesStr;
     const genomeLabel = waveProfile ? waveProfile.name.toUpperCase() : 'FRACTAL';
+    const classLabel = fractaloidClassLabel(getFractaloidClass());
     const bossLabel = wave % BOSS_WAVE_INTERVAL === 0 ? ' • BOSS' : '';
-    document.getElementById('wave').textContent = 'WAVE ' + wave + ' • ' + genomeLabel + bossLabel;
+    document.getElementById('wave').textContent = 'WAVE ' + wave + ' • ' + classLabel + ' • ' + genomeLabel + bossLabel;
   }
 
   // ============================================================
@@ -1508,8 +1900,9 @@
         ctx.fillText('WAVE ' + (wave + 1), W/2, H/2 - 20);
         ctx.font = '14px "VT323", monospace';
         const nextGenome = makeWaveProfile(wave + 1).name.toUpperCase();
+        const nextClass = fractaloidClassLabel(resolveFractaloidClassForWave(wave + 1));
         const nextBoss = (wave + 1) % BOSS_WAVE_INTERVAL === 0 ? ' • BOSS GENOTYPE' : '';
-        ctx.fillText('incoming: ' + nextGenome + nextBoss, W/2, H/2 + 20);
+        ctx.fillText('incoming: ' + nextClass + ' • ' + nextGenome + nextBoss, W/2, H/2 + 20);
         ctx.restore();
         if (stateTimer <= 0) {
           wave++;

@@ -143,14 +143,53 @@ function createFractalRenderer(glCtx) {
       return dot(color, vec3(0.2126, 0.7152, 0.0722));
     }
 
+    float paletteCycleRate(float mode, float seed) {
+      float drift = fract(seed * 7.13);
+      if (mode < 0.5) return 0.045 + drift * 0.085;
+      if (mode < 1.5) return 0.060 + drift * 0.110;
+      if (mode < 2.5) return 0.050 + drift * 0.080;
+      if (mode < 3.5) return 0.060 + drift * 0.105;
+      return 0.050 + drift * 0.090;
+    }
+
+    vec2 cMul(vec2 a, vec2 b) {
+      return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+    }
+
+    vec2 cDiv(vec2 a, vec2 b) {
+      float denom = dot(b, b);
+      if (denom < 1e-10) return vec2(1e6, 1e6);
+      return vec2(
+        (a.x * b.x + a.y * b.y) / denom,
+        (a.y * b.x - a.x * b.y) / denom
+      );
+    }
+
+    vec2 cPowReal(vec2 z, float power) {
+      float r = length(z);
+      if (r < 1e-10) return vec2(0.0);
+      float theta = atan(z.y, z.x);
+      float rp = pow(r, power);
+      float phi = theta * power;
+      return vec2(rp * cos(phi), rp * sin(phi));
+    }
+
     void main() {
+      const float MODE_TAU = 0.0;
+      const float MODE_JULIA = 1.0;
+      const float MODE_MAGNET = 2.0;
+      const float MODE_BUFFALO = 3.0;
+      const float MODE_TRICORN = 4.0;
+      const float TAU_POWER = 6.28318530718;
+
+      float mode = floor(v_mode + 0.5);
       float r = length(v_local);
-      bool isJulia = v_mode > 0.5;
+      bool isJulia = abs(mode - MODE_JULIA) < 0.5;
       float ang = atan(v_local.y, v_local.x);
       float edgeNoise = 0.12 * sin(7.0 * ang + v_palette * 11.0 + v_spin * 0.4)
                       + 0.07 * sin(13.0 * ang + v_palette * 17.0);
       float edge = 1.0 + edgeNoise;
-      // Mandelbrot keeps the rock shell; Julia derives visible silhouette from iteration field.
+      // Non-Julia classes keep the rock shell; Julia derives visible silhouette from iteration field.
       if (!isJulia && r > edge) {
         discard;
       }
@@ -189,19 +228,61 @@ function createFractalRenderer(glCtx) {
 
       float zoomInv = max(1.0 / max(v_fractal.z, 0.0008), 1.0);
       float zoomBoost = clamp(log2(zoomInv), 0.0, 7.0);
-      int maxIter = int(clamp(mix(64.0, 122.0, v_sizeNorm) + zoomBoost * 22.0, 56.0, 232.0));
+      int maxIter = int(clamp(mix(52.0, 236.0, v_sizeNorm) + zoomBoost * 24.0, 48.0, 320.0));
       int iBreak = maxIter;
       float smoothIter = float(maxIter);
-      for (int i = 0; i < 240; i++) {
+      float smoothBase = 2.0;
+      float escapeRadius = 2.0;
+      if (abs(mode - MODE_TAU) < 0.5) {
+        smoothBase = TAU_POWER;
+      } else if (abs(mode - MODE_MAGNET) < 0.5) {
+        escapeRadius = 10.0;
+      }
+      float escape2 = escapeRadius * escapeRadius;
+
+      for (int i = 0; i < 360; i++) {
         if (i >= maxIter) break;
-        float x = z.x * z.x - z.y * z.y + cplx.x;
-        float y = 2.0 * z.x * z.y + cplx.y;
-        z = vec2(x, y);
+
+        if (isJulia) {
+          z = vec2(
+            z.x * z.x - z.y * z.y + cplx.x,
+            2.0 * z.x * z.y + cplx.y
+          );
+        } else if (abs(mode - MODE_TAU) < 0.5) {
+          z = cPowReal(z, TAU_POWER) + cplx;
+        } else if (abs(mode - MODE_MAGNET) < 0.5) {
+          vec2 z2 = cMul(z, z);
+          vec2 numerator = z2 + cplx - vec2(1.0, 0.0);
+          vec2 denominator = 2.0 * z + cplx - vec2(2.0, 0.0);
+          vec2 q = cDiv(numerator, denominator);
+          z = cMul(q, q);
+        } else if (abs(mode - MODE_BUFFALO) < 0.5) {
+          float zx = z.x;
+          float zy = z.y;
+          z = vec2(
+            abs(zx * zx - zy * zy) + cplx.x,
+            abs(2.0 * zx * zy) + cplx.y
+          );
+        } else if (abs(mode - MODE_TRICORN) < 0.5) {
+          float zx = z.x;
+          float zy = z.y;
+          z = vec2(
+            zx * zx - zy * zy + cplx.x,
+            -2.0 * zx * zy + cplx.y
+          );
+        } else {
+          z = vec2(
+            z.x * z.x - z.y * z.y + cplx.x,
+            2.0 * z.x * z.y + cplx.y
+          );
+        }
+
         float mag2 = dot(z, z);
-        if (mag2 > 4.0) {
+        if (mag2 > escape2) {
           iBreak = i;
-          float logZn = 0.5 * log(mag2);
-          float nu = log(logZn / log(2.0)) / log(2.0);
+          float logZn = 0.5 * log(max(mag2, 1.000001));
+          float baseLn = log(max(smoothBase, 2.0));
+          float nu = log(max(logZn / log(2.0), 1.000001)) / baseLn;
           smoothIter = float(i) + 1.0 - nu;
           break;
         }
@@ -209,7 +290,7 @@ function createFractalRenderer(glCtx) {
 
       float iterRatio = clamp(smoothIter / float(maxIter), 0.0, 1.0);
       float t = fract(iterRatio + warpEnergy * 0.022 + v_palette * 0.17);
-      float paletteCycle = u_time * (0.22 + fract(v_palette * 5.13) * 0.95) + v_palette * 6.28318;
+      float paletteCycle = u_time * paletteCycleRate(v_paletteMode, v_palette) + v_palette * 6.28318;
       float insideMask = step(float(maxIter), float(iBreak));
       vec3 inside = vec3(0.09, 0.11, 0.15);
       vec3 outside = paletteByMode(pow(t, 0.78), v_palette, paletteCycle, v_paletteMode);
@@ -369,7 +450,8 @@ function createFractalRenderer(glCtx) {
       data[o + 5] = a.fy;
       data[o + 6] = a.fzoom;
       data[o + 7] = a.fseed;
-      data[o + 8] = Math.min(1, a.sizeKey / 4);
+      const detailNorm = Math.min(1, (a.r * dpr) / Math.max(1, Math.min(viewportW, viewportH) * 0.18));
+      data[o + 8] = detailNorm;
       data[o + 9] = a.mode || 0;
       data[o + 10] = a.jx || 0;
       data[o + 11] = a.jy || 0;
