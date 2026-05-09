@@ -1,17 +1,17 @@
-# Rock Blasters 9000
+# Fracking 9000
 
-A retro space shooter about surviving wave after wave of drifting rocks, enemy saucers, risky hyperspace jumps, and one fragile triangular ship.
+A retro fractal shooter about surviving wave after wave of growing fractaloids, enemy saucers, risky hyperspace jumps, and one fragile Sierpinski ship.
 
 Part of the [sloopygames.com](https://sloopygames.com) collection.
 
 ## Play
 
-Open `rock-blasters.html` in any modern browser. No build step is required; the game is a single HTML file that loads optional Google Fonts from the web.
+Open `index.html` in any modern browser. No build step is required; the game is a single HTML file that loads optional Google Fonts from the web.
 
 ## How to Play
 
-- Blast every asteroid in the wave to advance to the next, faster wave.
-- Large asteroids split into medium rocks, and medium rocks split into small rocks.
+- Blast every fractaloid in the wave to advance to the next, faster wave.
+- Large fractaloids split into medium rocks, and medium rocks split into small rocks.
 - Shoot saucers for bonus points while avoiding their fire.
 - Earn an extra life every 10,000 points.
 - Use hyperspace to escape danger, but it can occasionally destroy your ship.
@@ -29,10 +29,20 @@ Open `rock-blasters.html` in any modern browser. No build step is required; the 
 ## Features
 
 - Classic wraparound asteroid field with escalating waves.
-- Splitting asteroids, enemy saucers, score bonuses, and extra lives.
+- Mandelbrot-rendered fractaloids that split, grow, and deepen over time.
+- Boss-genotype waves with aggressive palette cycling.
+- Fractal shockwaves and saucer bullets that warp local fractal color fields.
+- Enemy saucers, score bonuses, and extra lives.
 - CRT-style scanlines, starfield backdrop, and synthesized arcade audio.
 - Mobile touch controls with browser-safe fullscreen layout.
 - Single-file HTML5 Canvas game.
+
+## Fractal Class Toggles
+
+Set these constants near the top of `index.html` to swap visual classes without refactoring:
+
+- `SHIP_FRACTAL_CLASS`: `'sierpinski'` or `'mandelbrot_outline'`
+- `ASTEROID_FRACTAL_CLASS`: `'mandelbrot'` or `'julia'`
 
 ## Tech
 
