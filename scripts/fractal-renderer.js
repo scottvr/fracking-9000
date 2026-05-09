@@ -3,7 +3,7 @@
 
 function createFractalRenderer(glCtx) {
   const maxInstances = 220;
-  const floatsPerInstance = 12;
+  const floatsPerInstance = 13;
   const maxWarpBullets = 18;
 
   const vertexSource = `#version 300 es
@@ -17,6 +17,7 @@ function createFractalRenderer(glCtx) {
     layout(location=6) in float i_sizeNorm;
     layout(location=7) in float i_mode;
     layout(location=8) in vec2 i_juliaC;
+    layout(location=9) in float i_paletteMode;
 
     uniform vec2 u_resolution;
 
@@ -28,6 +29,7 @@ function createFractalRenderer(glCtx) {
     out float v_spin;
     out float v_mode;
     out vec2 v_juliaC;
+    out float v_paletteMode;
 
     void main() {
       float c = cos(i_spin);
@@ -46,6 +48,7 @@ function createFractalRenderer(glCtx) {
       v_spin = i_spin;
       v_mode = i_mode;
       v_juliaC = i_juliaC;
+      v_paletteMode = i_paletteMode;
     }
   `;
 
@@ -59,24 +62,85 @@ function createFractalRenderer(glCtx) {
     in float v_spin;
     in float v_mode;
     in vec2 v_juliaC;
+    in float v_paletteMode;
 
     uniform float u_time;
     uniform int u_warpCount;
     uniform vec3 u_warpBullets[${maxWarpBullets}];
     out vec4 outColor;
 
-    vec3 palette(float t, float seed) {
-      vec3 a = vec3(0.26, 0.30, 0.36);
-      vec3 b = vec3(0.62, 0.50, 0.28);
-      vec3 c = vec3(0.74, 0.92, 0.98);
-    vec3 d = vec3(0.10 + seed * 0.31, 0.25 + seed * 0.19, 0.61 + seed * 0.16);
-    return a + b * cos(6.28318 * (c * t + d));
+    vec3 paletteCosmic(float t, float seed, float cycle) {
+      float phase = seed * 6.28318;
+      return vec3(
+        0.5 + 0.5 * cos(3.0 + t + cycle * 0.5 + phase * 0.31),
+        0.5 + 0.5 * cos(3.0 + t * 0.7 + cycle * 0.3 + phase * 0.19),
+        0.5 + 0.5 * cos(3.0 + t * 0.5 + cycle * 0.2 + phase * 0.11)
+      );
+    }
+
+    vec3 paletteEmber(float t, float seed, float cycle) {
+      vec3 c0 = vec3(0.010, 0.000, 0.000);
+      vec3 c1 = vec3(0.180, 0.000, 0.000);
+      vec3 c2 = vec3(0.600, 0.080, 0.000);
+      vec3 c3 = vec3(1.000, 0.420, 0.060);
+      vec3 c4 = vec3(1.000, 0.900, 0.350);
+      float q = fract(t + cycle * 0.05 + seed * 0.37);
+      if (q < 0.22) return mix(c0, c1, q / 0.22);
+      if (q < 0.50) return mix(c1, c2, (q - 0.22) / 0.28);
+      if (q < 0.78) return mix(c2, c3, (q - 0.50) / 0.28);
+      return mix(c3, c4, (q - 0.78) / 0.22);
+    }
+
+    vec3 paletteFirefly(float t, float seed, float cycle) {
+      float p = (t + seed * 0.11) * 6.28318 + cycle * 1.1;
+      float g = pow(0.5 + 0.5 * sin(p + 0.7), 2.5);
+      return vec3(
+        0.02 + 0.18 * g,
+        0.08 + 0.55 * g,
+        0.01 + 0.10 * sin(p * 0.6 + 2.0 + seed * 4.0)
+      );
+    }
+
+    vec3 paletteGold(float t, float seed, float cycle) {
+      float sn = max(t + seed * 0.06, 0.000001);
+      float q = fract(pow(sn, 0.35) * 0.15 + cycle * 0.02 + seed * 0.28);
+      vec3 c0 = vec3(0.000, 0.027, 0.392);
+      vec3 c1 = vec3(0.125, 0.420, 0.796);
+      vec3 c2 = vec3(0.929, 1.000, 1.000);
+      vec3 c3 = vec3(1.000, 0.667, 0.000);
+      vec3 c4 = vec3(0.000, 0.008, 0.000);
+      if (q < 0.1600) return mix(c0, c1, q / 0.1600);
+      if (q < 0.4200) return mix(c1, c2, (q - 0.1600) / 0.2600);
+      if (q < 0.6425) return mix(c2, c3, (q - 0.4200) / 0.2225);
+      if (q < 0.8575) return mix(c3, c4, (q - 0.6425) / 0.2150);
+      return mix(c4, c0, (q - 0.8575) / 0.1425);
+    }
+
+    vec3 palettePlasma(float t, float seed, float cycle) {
+      float p = t * 2.0 + cycle * 2.0 + seed * 6.28318;
+      return vec3(
+        0.5 + 0.5 * sin(p),
+        0.5 + 0.5 * sin(p + 2.094),
+        0.5 + 0.5 * sin(p + 4.188)
+      );
+    }
+
+    vec3 paletteByMode(float t, float seed, float cycle, float mode) {
+      if (mode < 0.5) return paletteCosmic(t, seed, cycle);
+      if (mode < 1.5) return paletteEmber(t, seed, cycle);
+      if (mode < 2.5) return paletteFirefly(t, seed, cycle);
+      if (mode < 3.5) return paletteGold(t, seed, cycle);
+      return palettePlasma(t, seed, cycle);
     }
 
     float chromaOf(vec3 color) {
       float hi = max(max(color.r, color.g), color.b);
       float lo = min(min(color.r, color.g), color.b);
       return hi - lo;
+    }
+
+    float lumaOf(vec3 color) {
+      return dot(color, vec3(0.2126, 0.7152, 0.0722));
     }
 
     void main() {
@@ -123,24 +187,39 @@ function createFractalRenderer(glCtx) {
         cplx = v_juliaC + cDrift;
       }
 
-      int maxIter = int(mix(54.0, 108.0, v_sizeNorm));
+      float zoomInv = max(1.0 / max(v_fractal.z, 0.0008), 1.0);
+      float zoomBoost = clamp(log2(zoomInv), 0.0, 7.0);
+      int maxIter = int(clamp(mix(64.0, 122.0, v_sizeNorm) + zoomBoost * 22.0, 56.0, 232.0));
       int iBreak = maxIter;
-      for (int i = 0; i < 120; i++) {
+      float smoothIter = float(maxIter);
+      for (int i = 0; i < 240; i++) {
         if (i >= maxIter) break;
         float x = z.x * z.x - z.y * z.y + cplx.x;
         float y = 2.0 * z.x * z.y + cplx.y;
         z = vec2(x, y);
-        if (dot(z, z) > 4.0) {
+        float mag2 = dot(z, z);
+        if (mag2 > 4.0) {
           iBreak = i;
+          float logZn = 0.5 * log(mag2);
+          float nu = log(logZn / log(2.0)) / log(2.0);
+          smoothIter = float(i) + 1.0 - nu;
           break;
         }
       }
 
-      float iterRatio = float(iBreak) / float(maxIter);
-      float t = fract(iterRatio + warpEnergy * 0.022);
+      float iterRatio = clamp(smoothIter / float(maxIter), 0.0, 1.0);
+      float t = fract(iterRatio + warpEnergy * 0.022 + v_palette * 0.17);
+      float paletteCycle = u_time * (0.22 + fract(v_palette * 5.13) * 0.95) + v_palette * 6.28318;
+      float insideMask = step(float(maxIter), float(iBreak));
       vec3 inside = vec3(0.09, 0.11, 0.15);
-      vec3 outside = palette(pow(t, 0.82), v_palette);
-      vec3 color = mix(outside, inside, step(float(maxIter - 1), float(iBreak)));
+      vec3 outside = paletteByMode(pow(t, 0.78), v_palette, paletteCycle, v_paletteMode);
+      float outsideLuma = lumaOf(outside);
+      if (outsideLuma < 0.08) {
+        vec3 lift = palettePlasma(fract(t * 0.85 + 0.19), fract(v_palette + 0.21), paletteCycle + 0.7);
+        float liftMix = smoothstep(0.08, 0.0, outsideLuma) * 0.45;
+        outside = mix(outside, lift, liftMix);
+      }
+      vec3 color = mix(outside, inside, insideMask);
 
       float edgeForEffects = isJulia ? mix(0.84, 1.03, iterRatio) : edge;
       float glow = smoothstep(edgeForEffects + 0.16, 0.0, r);
@@ -151,7 +230,8 @@ function createFractalRenderer(glCtx) {
       color += vec3(0.03, 0.03, 0.04);
       float colorChroma = chromaOf(color);
       if (colorChroma < 0.12) {
-        vec3 accent = palette(fract(v_palette * 1.73 + iterRatio * 0.33), fract(v_palette + 0.37));
+        float accentMode = mod(v_paletteMode + 1.0, 5.0);
+        vec3 accent = paletteByMode(fract(v_palette * 1.73 + iterRatio * 0.33), fract(v_palette + 0.37), paletteCycle + 0.83, accentMode);
         float fixAmount = smoothstep(0.12, 0.0, colorChroma);
         color = mix(color, accent + vec3(0.05, 0.03, 0.02), 0.16 + fixAmount * 0.52);
       }
@@ -159,11 +239,16 @@ function createFractalRenderer(glCtx) {
       float alpha = smoothstep(edge + 0.06, edge - 0.05, r);
       if (isJulia) {
         float boundaryBand = smoothstep(0.36, 0.78, iterRatio) * (1.0 - smoothstep(0.88, 0.997, iterRatio));
-        float interior = step(float(maxIter - 1), float(iBreak));
+        float interior = step(float(maxIter), float(iBreak));
         float radialFade = smoothstep(1.22, 0.88, r);
         float filament = 0.65 + 0.35 * sin((samplePoint.x - samplePoint.y) * 18.0 + v_palette * 6.28318 + u_time * 0.32);
         float interiorGate = mix(0.08, 0.28, clamp(filament, 0.0, 1.0));
         alpha = max(boundaryBand * 1.35, interior * interiorGate) * radialFade;
+        float structure = max(boundaryBand, interior * interiorGate);
+        if (structure < 0.012) {
+          float ghost = 0.06 * smoothstep(1.14, 0.26, r) * (0.4 + 0.6 * abs(sin((samplePoint.x + samplePoint.y) * 9.0 + v_palette * 6.28318)));
+          alpha = max(alpha, ghost);
+        }
         color += vec3(0.06, 0.05, 0.08) * boundaryBand;
       }
       outColor = vec4(color, alpha);
@@ -242,6 +327,10 @@ function createFractalRenderer(glCtx) {
   glCtx.vertexAttribPointer(8, 2, glCtx.FLOAT, false, floatsPerInstance * 4, 10 * 4);
   glCtx.vertexAttribDivisor(8, 1);
 
+  glCtx.enableVertexAttribArray(9);
+  glCtx.vertexAttribPointer(9, 1, glCtx.FLOAT, false, floatsPerInstance * 4, 12 * 4);
+  glCtx.vertexAttribDivisor(9, 1);
+
   glCtx.bindVertexArray(null);
   glCtx.enable(glCtx.BLEND);
   glCtx.blendFunc(glCtx.SRC_ALPHA, glCtx.ONE_MINUS_SRC_ALPHA);
@@ -284,6 +373,7 @@ function createFractalRenderer(glCtx) {
       data[o + 9] = a.mode || 0;
       data[o + 10] = a.jx || 0;
       data[o + 11] = a.jy || 0;
+      data[o + 12] = a.paletteMode || 0;
     }
 
     const warpCount = Math.min(warpBullets.length, maxWarpBullets);
