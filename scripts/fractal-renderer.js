@@ -228,7 +228,8 @@ function createFractalRenderer(glCtx) {
 
       float zoomInv = max(1.0 / max(v_fractal.z, 0.0008), 1.0);
       float zoomBoost = clamp(log2(zoomInv), 0.0, 7.0);
-      int maxIter = int(clamp(mix(52.0, 236.0, v_sizeNorm) + zoomBoost * 24.0, 48.0, 320.0));
+      // Higher base iterations improve micro-detail on small gameplay-sized fractaloids.
+      int maxIter = int(clamp(mix(112.0, 312.0, v_sizeNorm) + zoomBoost * 34.0, 100.0, 480.0));
       int iBreak = maxIter;
       float smoothIter = float(maxIter);
       float smoothBase = 2.0;
@@ -239,8 +240,10 @@ function createFractalRenderer(glCtx) {
         escapeRadius = 10.0;
       }
       float escape2 = escapeRadius * escapeRadius;
+      float orbitTrapCross = 1e9;
+      float orbitTrapCircle = 1e9;
 
-      for (int i = 0; i < 360; i++) {
+      for (int i = 0; i < 520; i++) {
         if (i >= maxIter) break;
 
         if (isJulia) {
@@ -277,6 +280,9 @@ function createFractalRenderer(glCtx) {
           );
         }
 
+        orbitTrapCross = min(orbitTrapCross, min(abs(z.x), abs(z.y)));
+        orbitTrapCircle = min(orbitTrapCircle, abs(length(z) - 1.0));
+
         float mag2 = dot(z, z);
         if (mag2 > escape2) {
           iBreak = i;
@@ -289,15 +295,32 @@ function createFractalRenderer(glCtx) {
       }
 
       float iterRatio = clamp(smoothIter / float(maxIter), 0.0, 1.0);
-      float t = fract(iterRatio + warpEnergy * 0.022 + v_palette * 0.17);
+      float bandPhase = warpEnergy * 0.022 + v_palette * 0.17;
+      // Force visible variation on tiny fractaloids by quantizing coarse bands.
+      float bandCoordWide = smoothIter * mix(0.0052, 0.0096, v_sizeNorm);
+      float bandWideQuant = floor(bandCoordWide * 44.0) / 14.0;
+      float bandCoordDetail = smoothIter * mix(0.015, 0.044, v_sizeNorm);
+      float tWide = fract(bandWideQuant + bandPhase);
+      float tDetail = fract(bandCoordDetail + bandPhase * 0.52);
+      float t = mix(tWide, tDetail, 0.18);
       float paletteCycle = u_time * paletteCycleRate(v_paletteMode, v_palette) + v_palette * 6.28318;
       float insideMask = step(float(maxIter), float(iBreak));
-      vec3 inside = vec3(0.09, 0.11, 0.15);
-      vec3 outside = paletteByMode(pow(t, 0.78), v_palette, paletteCycle, v_paletteMode);
+      float trapCrossTone = exp(-orbitTrapCross * 1.0);
+      float trapCircleTone = exp(-orbitTrapCircle * 9.0);
+      float trapTone = clamp(trapCrossTone * 0.65 + trapCircleTone * 0.35, 0.0, 1.0);
+      vec3 insideBase = vec3(0.09, 0.11, 0.15);
+      vec3 insideAccent = paletteByMode(
+        fract(t * 0.42 + trapTone * 0.85 + v_palette * 0.19),
+        fract(v_palette + 0.13),
+        paletteCycle * 0.5 + 0.7,
+        mod(v_paletteMode + 0.5, 5.0)
+      );
+      vec3 inside = mix(insideBase, insideAccent, 0.15 + trapTone * 0.35);
+      vec3 outside = paletteByMode(pow(t, 0.9), v_palette, paletteCycle, v_paletteMode);
       float outsideLuma = lumaOf(outside);
       if (outsideLuma < 0.08) {
-        vec3 lift = palettePlasma(fract(t * 0.85 + 0.19), fract(v_palette + 0.21), paletteCycle + 0.7);
-        float liftMix = smoothstep(0.08, 0.0, outsideLuma) * 0.45;
+        vec3 lift = palettePlasma(fract(t * 0.55 + 0.19), fract(v_palette + 0.21), paletteCycle + 0.7);
+        float liftMix = smoothstep(0.08, 0.0, outsideLuma) * 0.42;
         outside = mix(outside, lift, liftMix);
       }
       vec3 color = mix(outside, inside, insideMask);
