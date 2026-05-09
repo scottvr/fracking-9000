@@ -1,12 +1,12 @@
-# Fracking 9000
+# FracKing 9000
 
-A retro fractal shooter about surviving wave after wave of growing fractaloids, enemy saucers, risky hyperspace jumps, and one fragile Sierpinski ship.
+A retro shooter about surviving wave after wave of growing fractaloids, enemy saucers, risky hyperspace jumps, and one fragile Mandelbrot (or Sierpinski) ship.
 
 Part of the [sloopygames.com](https://sloopygames.com) collection.
 
 ## Play
 
-Open `index.html` in any modern browser. No build step is required; the game runs from static HTML, CSS, and vanilla JavaScript files and loads optional Google Fonts from the web.
+Open `index.html` in any modern browser. No build step is required; the game runs from static HTML, CSS, and vanilla JavaScript files and loads optional Google Fonts from the web. Rendering and zooming real-time Mandelbrot and Julia sets does require GLSL (and so a WebGL-compatible GPU)a.
 
 ## How to Play
 
@@ -35,7 +35,7 @@ Open `index.html` in any modern browser. No build step is required; the game run
 - Enemy saucers, score bonuses, and extra lives.
 - CRT-style scanlines, starfield backdrop, and synthesized arcade audio.
 - Mobile touch controls with browser-safe fullscreen layout.
-- Zero-build HTML5 Canvas game with separated index.html, styles/game.css, and scripts/game.js files.
+- Zero-build HTML5 Canvas game with separated htmli entry point, css styles, and javascript (scripts/*.js):wq files.
 
 ## Fractal Class Toggles
 
