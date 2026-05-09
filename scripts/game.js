@@ -109,7 +109,7 @@
   // ============================================================
   let state = 'title'; // title | playing | dying | wavebreak | gameover
   let score = 0;
-  let lives = 3;
+  let lives = 9;
   let wave = 1;
   let nextExtraLife = 10000;
   let stateTimer = 0;
@@ -123,7 +123,7 @@
   let saucerBullets = [];
   let saucerTimer = 0;
   let waveProfile = null;
-  let activeFractaloidClass = 'tau';
+  let activeFractaloidClass = 'mandelbrot';
 
   // Tunable constants (classic-ish)
   const SHIP_SIZE = 22;
@@ -135,28 +135,45 @@
   const BULLET_LIFE = 0.85;
   const MAX_BULLETS = 8; // power-of-two ammo ceiling
   const FIRE_COOLDOWN_BASE = 0.04;
-  const FIRE_PATTERN = [1, 2, 1, 4, 1, 2, 1, 8];
+  const FIRE_PATTERN = [1, 1,  2, 1, 1, 4, 1, 1, 8];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
-  const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia'
+  const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia' | 'mande
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
-  const FRACTALOID_CLASSES = ['tau', 'magnet', 'buffalo', 'tricorn', 'julia'];
-  const FRACTALOID_CLASS_SEQUENCE = ['tau', 'magnet', 'buffalo', 'tricorn', 'julia'];
+  const FRACTALOID_CLASSES = ['tau', 'magnet', 'buffalo', 'tricorn', 'julia', 'mandelbrot'];
+  const FRACTALOID_CLASS_SEQUENCE = [ 'mandelbrot', 'magnet', 'julia', 'buffalo', 'tricorn', 'julia', 'mandelbrot', 'tau'];
+  const FRACTALOID_MIX_AFTER_CYCLE = true;
   const FRACTALOID_CLASS_MODES = {
     tau: 0,
     julia: 1,
     magnet: 2,
     buffalo: 3,
     tricorn: 4,
-    mandelbrot: 0 // compatibility alias
+    mandelbrot: 5 // compatibility alias
   };
   const FRACTALOID_MODE_NAMES = {
     0: 'tau',
     1: 'julia',
     2: 'magnet',
     3: 'buffalo',
-    4: 'tricorn'
+    4: 'tricorn',
+    5: 'mandelbrot'
   };
   const FRACTALOID_CLASS_SPECS = {
+    mandelbrot: {
+      mode: FRACTALOID_CLASS_MODES.mandelbrot,
+      label: 'MANDELBROT',
+      focusX: -0.450,
+      focusY: 0.003,
+      zoomBase: 0.92,
+      zoomVariance: 0.52,
+      zoomMin: 0.38,
+      zoomMax: 2.35,
+      spreadMul: 0.94,
+      waveZoomMul: 0.58,
+      childZoomMin: 0.62,
+      childZoomMax: 0.82,
+      childTangent: 0.21
+    },
     tau: {
       mode: FRACTALOID_CLASS_MODES.tau,
       label: 'TAU BROT',
@@ -177,10 +194,10 @@
       label: 'JULIA',
       focusX: -0.7445,
       focusY: 0.1318,
-      zoomBase: 1.62,
+      zoomBase: 2.0,
       zoomVariance: 0.56,
-      zoomMin: 0.54,
-      zoomMax: 2.8,
+      zoomMin: 1.5,
+      zoomMax: 2.5,
       spreadMul: 1.0,
       waveZoomMul: 0.52,
       childZoomMin: 0.74,
@@ -190,12 +207,12 @@
     magnet: {
       mode: FRACTALOID_CLASS_MODES.magnet,
       label: 'MAGNET',
-      focusX: 1.35,
-      focusY: 0.012,
-      zoomBase: 0.68,
+      focusX: .5,
+      focusY: 0.0,
+      zoomBase: 1.0,
       zoomVariance: 0.38,
-      zoomMin: 0.26,
-      zoomMax: 1.55,
+      zoomMin: 0.6,
+      zoomMax: 1.7,
       spreadMul: 0.58,
       waveZoomMul: 0.56,
       childZoomMin: 0.64,
@@ -234,6 +251,9 @@
     }
   };
   const FRACTALOID_PALETTE_MODES = { cosmic: 0, ember: 1, firefly: 2, gold: 3, plasma: 4 };
+  const FRACTALOID_PERIMETER_MODE = 'none'; // 'none' | 'polygon'
+  const FRACTALOID_CHROMA_TWEAK = 1.0; // 0..1, set to 0 to disable chroma/luma rescue boosts
+  const FRACTALOID_NEON_TWEAK = 0.01; // 0..1, set to 0 for flatter/older look
   const SAUCER_FRACTAL_CLASS = 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch'
   const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch'];
   const shipIconAsset = window.FrackingShipIcon || null;
@@ -278,11 +298,14 @@
   const MANDEL_ZOOM_MIN = 0.56;
   const MANDEL_ZOOM_MAX = 2.9;
   const MANDEL_ZOOM_FLOOR_STEPS = [0.9, 0.82, 0.74, 0.66, 0.58, 0.52, 0.46, 0.4];
+  const FRACTALOID_CENTERING_GRID = 15;
+  const FRACTALOID_CENTERING_MAX_ITER = 84;
+  const FRACTALOID_CENTERING_PASSES = 2;
 
   const FRACTALOID_SIZES = { 4: 74, 3: 44, 2: 26, 1: 14 }; // size key -> radius
-  const FRACTALOID_SCORE = { 4: 420, 3: 20, 2: 50, 1: 100 };
+  const FRACTALOID_SCORE = { 4: 10, 3: 20, 2: 50, 1: 100 };
   const FRACTALOID_BASE_SPEED = 40;
-  const FRACTALOID_GROWTH_LIFE = { 4: 36, 3: 22, 2: 16, 1: 11 };
+  const FRACTALOID_GROWTH_LIFE = { 4: 56, 3: 42, 2: 36, 1: 21 };
   const FRACTALOID_GROWTH_SCALE = { 4: 2.2, 3: 1.36, 2: 1.52, 1: 1.7 };
   const BOSS_WAVE_INTERVAL = 5;
   const BOSS_BASE_HP = 6;
@@ -296,8 +319,8 @@
     { name: 'Elephant', focusX: 0.285, focusY: 0.012, seedBias: 0.78, spread: 0.72, zoomBase: 1.78 }
   ];
 
-  const SAUCER_LARGE = { r: 18, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
-  const SAUCER_SMALL = { r: 12, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.85 };
+  const SAUCER_LARGE = { r: 19, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
+  const SAUCER_SMALL = { r: 16, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.85 };
 
   // ============================================================
   // UTILITIES
@@ -498,6 +521,119 @@
       re: (aRe * bRe + aIm * bIm) / denom,
       im: (aIm * bRe - aRe * bIm) / denom
     };
+  }
+
+  function iterateFractaloidOrbit(mode, cx, cy, jx, jy, maxIter = FRACTALOID_CENTERING_MAX_ITER) {
+    const tauPower = Math.PI * 2;
+    const isJulia = isJuliaMode(mode);
+    const bailout = mode === FRACTALOID_CLASS_MODES.magnet ? 10 : 4;
+    const bailout2 = bailout * bailout;
+    const cRe = isJulia ? jx : cx;
+    const cIm = isJulia ? jy : cy;
+    let zRe = isJulia ? cx : 0;
+    let zIm = isJulia ? cy : 0;
+
+    for (let i = 0; i < maxIter; i++) {
+      let nx;
+      let ny;
+      if (mode === FRACTALOID_CLASS_MODES.tau) {
+        const zp = cPowReal(zRe, zIm, tauPower);
+        nx = zp.re + cRe;
+        ny = zp.im + cIm;
+      } else if (mode === FRACTALOID_CLASS_MODES.magnet) {
+        const z2x = zRe * zRe - zIm * zIm;
+        const z2y = 2 * zRe * zIm;
+        const numRe = z2x + cRe - 1;
+        const numIm = z2y + cIm;
+        const denRe = 2 * zRe + cRe - 2;
+        const denIm = 2 * zIm + cIm;
+        const q = cDiv(numRe, numIm, denRe, denIm);
+        nx = q.re * q.re - q.im * q.im;
+        ny = 2 * q.re * q.im;
+      } else if (mode === FRACTALOID_CLASS_MODES.buffalo) {
+        nx = Math.abs(zRe * zRe - zIm * zIm) + cRe;
+        ny = Math.abs(2 * zRe * zIm) + cIm;
+      } else if (mode === FRACTALOID_CLASS_MODES.tricorn) {
+        nx = zRe * zRe - zIm * zIm + cRe;
+        ny = -2 * zRe * zIm + cIm;
+      } else {
+        nx = zRe * zRe - zIm * zIm + cRe;
+        ny = 2 * zRe * zIm + cIm;
+      }
+      zRe = nx;
+      zIm = ny;
+      if (zRe * zRe + zIm * zIm > bailout2) return i;
+    }
+
+    return maxIter;
+  }
+
+  function estimateFractaloidCentroid(mode, jx, jy, fx, fy, fzoom, sampleGrid = FRACTALOID_CENTERING_GRID, maxIter = FRACTALOID_CENTERING_MAX_ITER) {
+    let sumX = 0;
+    let sumY = 0;
+    let sumW = 0;
+    let samples = 0;
+    const juliaMode = isJuliaMode(mode);
+
+    for (let gy = 0; gy < sampleGrid; gy++) {
+      const y = ((gy + 0.5) / sampleGrid) * 2 - 1;
+      for (let gx = 0; gx < sampleGrid; gx++) {
+        const x = ((gx + 0.5) / sampleGrid) * 2 - 1;
+        if (Math.hypot(x, y) > 1.12) continue;
+
+        const cx = fx + x * fzoom;
+        const cy = fy + y * fzoom;
+        const iBreak = iterateFractaloidOrbit(mode, cx, cy, jx, jy, maxIter);
+        const iterRatio = iBreak / maxIter;
+        const interior = iBreak >= maxIter - 1 ? 1 : 0;
+
+        let weight;
+        if (juliaMode) {
+          const band = smoothstep(0.30, 0.86, iterRatio) * (1 - smoothstep(0.93, 0.999, iterRatio));
+          weight = band + interior * 0.22;
+        } else {
+          const boundary = smoothstep(0.56, 0.95, iterRatio);
+          weight = interior * 0.95 + boundary * 0.85;
+        }
+
+        if (weight > 0.0001) {
+          sumX += x * weight;
+          sumY += y * weight;
+          sumW += weight;
+        }
+        samples++;
+      }
+    }
+
+    if (sumW <= 1e-6 || samples <= 0) {
+      return { cx: 0, cy: 0, confidence: 0 };
+    }
+
+    return {
+      cx: sumX / sumW,
+      cy: sumY / sumW,
+      confidence: clamp(sumW / samples, 0, 1)
+    };
+  }
+
+  function centerFractaloidView(mode, jx, jy, fx, fy, fzoom, passes = FRACTALOID_CENTERING_PASSES) {
+    let tx = fx;
+    let ty = fy;
+    const magnetMode = mode === FRACTALOID_CLASS_MODES.magnet;
+    const passCount = magnetMode ? Math.max(passes + 2, 4) : passes;
+    const driftThreshold = magnetMode ? 0.0035 : 0.01;
+
+    for (let i = 0; i < passCount; i++) {
+      const centroid = estimateFractaloidCentroid(mode, jx, jy, tx, ty, fzoom);
+      const drift = Math.hypot(centroid.cx, centroid.cy);
+      if (drift < driftThreshold) break;
+      const baseStrength = magnetMode ? 0.92 : 0.72;
+      const falloff = magnetMode ? 0.14 : 0.2;
+      const passStrength = Math.max(0.22, baseStrength - i * falloff);
+      tx += centroid.cx * fzoom * passStrength;
+      ty += centroid.cy * fzoom * passStrength;
+    }
+    return { fx: tx, fy: ty };
   }
 
   function estimateMandelbrotEscapeFill(mode, fx, fy, fzoom) {
@@ -739,9 +875,30 @@
     return mode === FRACTALOID_CLASS_MODES.julia;
   }
 
+  function hasCompletedFractaloidCycle(w) {
+    if (!FRACTALOID_MIX_AFTER_CYCLE || FRACTALOID_CLASS !== 'cycle') return false;
+    const seq = getFractaloidClassSequence();
+    if (!seq.length) return false;
+    const required = new Set(FRACTALOID_CLASSES);
+    const seen = new Set();
+    const wavesElapsed = Math.max(0, Math.floor(w) - 1);
+    for (let i = 0; i < wavesElapsed; i++) {
+      seen.add(seq[i % seq.length]);
+    }
+    for (const className of required) {
+      if (!seen.has(className)) return false;
+    }
+    return true;
+  }
+
+  function isMixedFractaloidWave(w) {
+    return hasCompletedFractaloidCycle(w);
+  }
+
   function resolveFractaloidClassForWave(w) {
     if (FRACTALOID_CLASS === 'mandelbrot') return 'tau';
     if (FRACTALOID_CLASSES.includes(FRACTALOID_CLASS)) return FRACTALOID_CLASS;
+    if (isMixedFractaloidWave(w)) return 'mixed';
     const seq = getFractaloidClassSequence();
     return seq[(Math.max(1, w) - 1) % seq.length];
   }
@@ -765,8 +922,17 @@
   }
 
   function fractaloidClassLabel(className) {
+    if (className === 'mixed') return 'MIXED';
     const spec = getFractaloidClassSpec(className);
     return spec.label || 'FRACTAL';
+  }
+
+  function pickFractaloidClassForWaveSpawn(w) {
+    if (!isMixedFractaloidWave(w)) return resolveFractaloidClassForWave(w);
+    const seq = getFractaloidClassSequence();
+    const anchorClass = seq[(Math.max(1, w) - 1) % seq.length];
+    if (Math.random() < 0.45) return anchorClass;
+    return FRACTALOID_CLASSES[Math.floor(Math.random() * FRACTALOID_CLASSES.length)];
   }
 
   function pickJuliaConstant(profile, sizeKey, seedBias = 0) {
@@ -1029,10 +1195,10 @@
   // ============================================================
   // FRACTALOIDS
   // ============================================================
-  function makeFractalSeed(sizeKey, isBoss = false) {
+  function makeFractalSeed(sizeKey, isBoss = false, forcedClassName = null) {
     const profile = waveProfile || makeWaveProfile(wave);
     const baseSpread = (sizeKey === 4 ? 0.16 : sizeKey === 3 ? 0.11 : sizeKey === 2 ? 0.07 : 0.05);
-    const className = getFractaloidClass();
+    const className = FRACTALOID_CLASSES.includes(forcedClassName) ? forcedClassName : getFractaloidClass();
     const classSpec = getFractaloidClassSpec(className);
     const mode = classSpec.mode;
     const isJulia = isJuliaMode(mode);
@@ -1076,6 +1242,13 @@
       fx = tuned.fx;
       fy = tuned.fy;
       fzoom = tuned.fzoom;
+      mZoomFloorRatio = deriveMandelZoomFloorRatio(mode, fx, fy, fzoom);
+    }
+
+    const centeredSeed = centerFractaloidView(mode, julia.jx, julia.jy, fx, fy, fzoom);
+    fx = centeredSeed.fx;
+    fy = centeredSeed.fy;
+    if (!isJulia) {
       mZoomFloorRatio = deriveMandelZoomFloorRatio(mode, fx, fy, fzoom);
     }
 
@@ -1158,6 +1331,13 @@
       fzoom = tuned.fzoom;
       mZoomFloorRatio = deriveMandelZoomFloorRatio(mode, fx, fy, fzoom);
     }
+    const centeredChild = centerFractaloidView(mode, julia.jx, julia.jy, fx, fy, fzoom);
+    fx = centeredChild.fx;
+    fy = centeredChild.fy;
+    if (!isJulia) {
+      mZoomFloorRatio = deriveMandelZoomFloorRatio(mode, fx, fy, fzoom);
+    }
+
     const shapeScale = isJulia
       ? getJuliaAreaScale(julia.jx, julia.jy, fx, fy, fzoom)
       : 1;
@@ -1183,9 +1363,10 @@
     const options = opts || {};
     const profile = waveProfile || makeWaveProfile(wave);
     const isBoss = !!options.isBoss || sizeKey === 4;
+    const forcedClassName = FRACTALOID_CLASSES.includes(options.className) ? options.className : null;
     const fractal = parent
       ? deriveFractalChild(parent, hitPoint, isBoss)
-      : makeFractalSeed(sizeKey, isBoss);
+      : makeFractalSeed(sizeKey, isBoss, forcedClassName);
     const r = FRACTALOID_SIZES[sizeKey] * (fractal.shapeScale || 1);
     // generate jagged polygon
     const verts = [];
@@ -1256,13 +1437,17 @@
           w * 6,
           null,
           null,
-          { isBoss: true, hp: BOSS_BASE_HP + Math.floor(w / BOSS_WAVE_INTERVAL) }
+          {
+            isBoss: true,
+            hp: BOSS_BASE_HP + Math.floor(w / BOSS_WAVE_INTERVAL),
+            className: pickFractaloidClassForWaveSpawn(w)
+          }
         )
       );
       const escorts = Math.min(2 + Math.floor(w / 10), 4);
       for (let i = 0; i < escorts; i++) {
         const p = edgeSpawnPoint(0);
-        fractaloids.push(makeFractaloid(p.x, p.y, 3, w * 4.5));
+        fractaloids.push(makeFractaloid(p.x, p.y, 3, w * 4.5, null, null, { className: pickFractaloidClassForWaveSpawn(w) }));
       }
       return;
     }
@@ -1270,11 +1455,25 @@
     const count = Math.min(4 + w, 11);
     for (let i = 0; i < count; i++) {
       const p = edgeSpawnPoint(0);
-      fractaloids.push(makeFractaloid(p.x, p.y, 3, w * 4));
+      fractaloids.push(makeFractaloid(p.x, p.y, 3, w * 4, null, null, { className: pickFractaloidClassForWaveSpawn(w) }));
     }
   }
 
+  function fractaloidForcesPerimeter(a) {
+    if (!a) return false;
+    return a.mode === FRACTALOID_CLASS_MODES.buffalo;
+  }
+
+  function shouldDrawFractaloidPerimeter(a = null) {
+    // Keep fallback renderer playable; polygon perimeter is optional with WebGL fractal shading.
+    if (!fractalRenderer) return true;
+    if (FRACTALOID_PERIMETER_MKODE !== 'polygon') return false;
+    if (fractaloidForcesPerimeter(a)) return true;
+    return true;
+  }
+
   function drawFractaloid(a) {
+    if (!shouldDrawFractaloidPerimeter(a)) return;
     ctx.save();
     ctx.translate(a.x, a.y);
     ctx.rotate(a.angle);
@@ -1296,8 +1495,16 @@
   }
 
   function drawFractaloids(timeSec, warpBullets = []) {
+    const perimeterOn = FRACTALOID_PERIMETER_MODE === 'polygon';
     if (fractalRenderer) {
-      fractalRenderer.render(fractaloids, timeSec, DPR, warpBullets);
+      fractalRenderer.render(fractaloids, timeSec, DPR, warpBullets, {
+        perimeterOn,
+        chromaTweak: FRACTALOID_CHROMA_TWEAK,
+        neonTweak: FRACTALOID_NEON_TWEAK
+      });
+      if (perimeterOn) {
+        for (const a of fractaloids) drawFractaloid(a);
+      }
       return;
     }
     for (const a of fractaloids) drawFractaloid(a);
@@ -1309,7 +1516,7 @@
     a.angle += a.spin * dt;
     a.age += dt;
     const lifeT = Math.min(1, a.age / a.lifeSpan);
-    const growthT = Math.pow(lifeT, 0.78);
+    const growthT = Math.pow(lifeT,1.0);
     const scale = a.growthStart + (a.growthMax - a.growthStart) * growthT;
     a.r = a.baseR * scale;
     const isJulia = isJuliaMode(a.mode);
@@ -1746,7 +1953,7 @@
   function startGame() {
     ensureAudio();
     score = 0;
-    lives = 3;
+    lives =9;
     wave = 1;
     nextExtraLife = 10000;
     heartbeatSystem.reset();
@@ -1759,6 +1966,7 @@
     saucerTimer = rand(15, 25);
     ship = makeShip();
     state = 'playing';
+    document.body.classList.add('playing');
     document.getElementById('title-screen').classList.add('hidden');
     document.getElementById('gameover-screen').classList.add('hidden');
     document.getElementById('hud').classList.remove('hidden');
@@ -1767,6 +1975,7 @@
 
   function endGame() {
     state = 'gameover';
+    document.body.classList.remove('playing');
     document.getElementById('final-score').textContent = 'SCORE: ' + score.toString().padStart(6, '0');
     document.getElementById('gameover-screen').classList.remove('hidden');
     document.getElementById('hud').classList.add('hidden');

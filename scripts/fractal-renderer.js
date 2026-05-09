@@ -67,6 +67,9 @@ function createFractalRenderer(glCtx) {
     uniform float u_time;
     uniform int u_warpCount;
     uniform vec3 u_warpBullets[${maxWarpBullets}];
+    uniform float u_perimeterOn;
+    uniform float u_chromaTweak;
+    uniform float u_neonTweak;
     out vec4 outColor;
 
     vec3 paletteCosmic(float t, float seed, float cycle) {
@@ -180,26 +183,37 @@ function createFractalRenderer(glCtx) {
       const float MODE_MAGNET = 2.0;
       const float MODE_BUFFALO = 3.0;
       const float MODE_TRICORN = 4.0;
+      const float MODE_MANDELBROT = 5.0;
       const float TAU_POWER = 6.28318530718;
+      const float NON_JULIA_VIEW_SCALE = 1.0; // >1 shrinks set, more outside color
+      const float NON_JULIA_OUTER_PAD = 1.1; // >1 thickens outside shell
+      // Keep full procedural re-rendering while preventing spin-induced morphology drift.
+      const float NON_JULIA_EDGE_SPIN_WOBBLE = 0.02; // 0 = rigid silhouette under spin
+      const float DOMAIN_SPIN_FACTOR = 0.0; // 0 = no extra internal domain spin
+      const float DOMAIN_TIME_FACTOR = 0.0; // 0 = no time-driven domain precession
 
       float mode = floor(v_mode + 0.5);
       float r = length(v_local);
       bool isJulia = abs(mode - MODE_JULIA) < 0.5;
+      bool isMagnet = abs(mode - MODE_MAGNET) < 0.5;
+      float chromaTweak = clamp(u_chromaTweak, 0.0, 1.0);
+      float neonTweak = clamp(u_neonTweak * (isJulia ? 1.5 : 1.0), 0.0, 1.0);
       float ang = atan(v_local.y, v_local.x);
-      float edgeNoise = 0.12 * sin(7.0 * ang + v_palette * 11.0 + v_spin * 0.4)
-                      + 0.07 * sin(13.0 * ang + v_palette * 17.0);
+      float edgePhase = v_palette * 6.28318 + dot(v_fractal.xy, vec2(23.17, 37.91));
+      float edgeNoise = 0.12 * sin(7.0 * ang + edgePhase + v_spin * NON_JULIA_EDGE_SPIN_WOBBLE)
+                      + 0.07 * sin(13.0 * ang + edgePhase * 1.37);
       float edge = 1.0 + edgeNoise;
       // Non-Julia classes keep the rock shell; Julia derives visible silhouette from iteration field.
-      if (!isJulia && r > edge) {
-        discard;
-      }
-      if (isJulia && r > 1.22) {
+      float edgeClip = isJulia ? 1.22 : edge * NON_JULIA_OUTER_PAD;
+      if (r > edgeClip) {
         discard;
       }
 
       vec2 p = isJulia ? v_local : (v_local / edge);
-      float c = cos(v_spin * 0.25 + u_time * 0.02);
-      float s = sin(v_spin * 0.25 + u_time * 0.02);
+      if (!isJulia) p *= NON_JULIA_VIEW_SCALE;
+      float domainAngle = v_spin * DOMAIN_SPIN_FACTOR + u_time * DOMAIN_TIME_FACTOR;
+      float c = cos(domainAngle);
+      float s = sin(domainAngle);
       mat2 frot = mat2(c, -s, s, c);
       vec2 samplePoint = v_fractal.xy + frot * p * v_fractal.z;
       float warpEnergy = 0.0;
@@ -229,29 +243,33 @@ function createFractalRenderer(glCtx) {
       float zoomInv = max(1.0 / max(v_fractal.z, 0.0008), 1.0);
       float zoomBoost = clamp(log2(zoomInv), 0.0, 7.0);
       // Higher base iterations improve micro-detail on small gameplay-sized fractaloids.
-      int maxIter = int(clamp(mix(112.0, 312.0, v_sizeNorm) + zoomBoost * 34.0, 100.0, 480.0));
+      float baseIter = clamp(mix(75.0, 150.0, v_sizeNorm) + zoomBoost * 34.0, 100.0, 250.0);
+      float iterBoost = isJulia ? 1.5 : 1.0;
+      int maxIter = int(clamp(baseIter * iterBoost, 100.0, 325.0));
       int iBreak = maxIter;
       float smoothIter = float(maxIter);
-      float smoothBase = 2.0;
+      float smoothBase = 2.8;
       float escapeRadius = 2.0;
       if (abs(mode - MODE_TAU) < 0.5) {
         smoothBase = TAU_POWER;
       } else if (abs(mode - MODE_MAGNET) < 0.5) {
         escapeRadius = 10.0;
       }
+      if (u_perimeterOn < 0.5) {
+        // Mild bailout trim for outlineless mode; keep it conservative to avoid full blackout.
+        if (abs(mode - MODE_MAGNET) < 0.5) {
+          escapeRadius = min(escapeRadius, 7.5);
+        } else {
+          escapeRadius = min(escapeRadius, 1.95);
+        }
+      }
       float escape2 = escapeRadius * escapeRadius;
       float orbitTrapCross = 1e9;
       float orbitTrapCircle = 1e9;
 
-      for (int i = 0; i < 520; i++) {
+      for (int i = 0; i < 340; i++) {
         if (i >= maxIter) break;
-
-        if (isJulia) {
-          z = vec2(
-            z.x * z.x - z.y * z.y + cplx.x,
-            2.0 * z.x * z.y + cplx.y
-          );
-        } else if (abs(mode - MODE_TAU) < 0.5) {
+        if (abs(mode - MODE_TAU) < 0.5) {
           z = cPowReal(z, TAU_POWER) + cplx;
         } else if (abs(mode - MODE_MAGNET) < 0.5) {
           vec2 z2 = cMul(z, z);
@@ -280,8 +298,9 @@ function createFractalRenderer(glCtx) {
           );
         }
 
-        orbitTrapCross = min(orbitTrapCross, min(abs(z.x), abs(z.y)));
-        orbitTrapCircle = min(orbitTrapCircle, abs(length(z) - 1.0));
+        vec2 trapDelta = z - v_fractal.xy;
+        orbitTrapCross = min(orbitTrapCross, min(abs(trapDelta.x), abs(trapDelta.y)));
+        orbitTrapCircle = min(orbitTrapCircle, abs(length(trapDelta) - 1.0));
 
         float mag2 = dot(z, z);
         if (mag2 > escape2) {
@@ -297,30 +316,40 @@ function createFractalRenderer(glCtx) {
       float iterRatio = clamp(smoothIter / float(maxIter), 0.0, 1.0);
       float bandPhase = warpEnergy * 0.022 + v_palette * 0.17;
       // Force visible variation on tiny fractaloids by quantizing coarse bands.
-      float bandCoordWide = smoothIter * mix(0.0052, 0.0096, v_sizeNorm);
-      float bandWideQuant = floor(bandCoordWide * 44.0) / 14.0;
+      float bandCoordWide = smoothIter * mix(0.052, 0.0096, v_sizeNorm);
+      float bandWideQuant = floor(bandCoordWide * 24.0) / 14.0;
       float bandCoordDetail = smoothIter * mix(0.015, 0.044, v_sizeNorm);
       float tWide = fract(bandWideQuant + bandPhase);
       float tDetail = fract(bandCoordDetail + bandPhase * 0.52);
       float t = mix(tWide, tDetail, 0.18);
       float paletteCycle = u_time * paletteCycleRate(v_paletteMode, v_palette) + v_palette * 6.28318;
-      float insideMask = step(float(maxIter), float(iBreak));
-      float trapCrossTone = exp(-orbitTrapCross * 1.0);
+      float insideMaskHard = step(float(maxIter), float(iBreak));
+      float insideMask = insideMaskHard;
+      if (!isJulia) {
+        // Soften non-Julia interior fill to avoid a stamped dark silhouette.
+        insideMask = smoothstep(0.76, 0.998, iterRatio);
+      }
+      if (isMagnet) {
+        // Magnet benefits from an even softer interior gate so shape detail dominates.
+        insideMask = smoothstep(0.70, 0.994, iterRatio);
+      }
+      float trapCrossTone = exp(-orbitTrapCross * 0.50);
       float trapCircleTone = exp(-orbitTrapCircle * 9.0);
       float trapTone = clamp(trapCrossTone * 0.65 + trapCircleTone * 0.35, 0.0, 1.0);
-      vec3 insideBase = vec3(0.09, 0.11, 0.15);
+      vec3 insideBase = isMagnet ? vec3(0.015, 0.02, 0.03) : vec3(0.09, 0.11, 0.15);
       vec3 insideAccent = paletteByMode(
         fract(t * 0.42 + trapTone * 0.85 + v_palette * 0.19),
         fract(v_palette + 0.13),
         paletteCycle * 0.5 + 0.7,
         mod(v_paletteMode + 0.5, 5.0)
       );
-      vec3 inside = mix(insideBase, insideAccent, 0.15 + trapTone * 0.35);
+      float insideAccentMix = (0.15 + trapTone * 0.15) * neonTweak;
+      vec3 inside = mix(insideBase, insideAccent, insideAccentMix);
       vec3 outside = paletteByMode(pow(t, 0.9), v_palette, paletteCycle, v_paletteMode);
       float outsideLuma = lumaOf(outside);
-      if (outsideLuma < 0.08) {
+      if (outsideLuma < 0.08 && chromaTweak > 0.0001) {
         vec3 lift = palettePlasma(fract(t * 0.55 + 0.19), fract(v_palette + 0.21), paletteCycle + 0.7);
-        float liftMix = smoothstep(0.08, 0.0, outsideLuma) * 0.42;
+        float liftMix = smoothstep(0.08, 0.0, outsideLuma) * 0.42 * chromaTweak;
         outside = mix(outside, lift, liftMix);
       }
       vec3 color = mix(outside, inside, insideMask);
@@ -328,19 +357,21 @@ function createFractalRenderer(glCtx) {
       float edgeForEffects = isJulia ? mix(0.84, 1.03, iterRatio) : edge;
       float glow = smoothstep(edgeForEffects + 0.16, 0.0, r);
       float rim = smoothstep(edgeForEffects - 0.12, edgeForEffects, r);
-      color *= 0.96 + glow * 0.46;
-      color += rim * vec3(0.46, 0.28, 0.10);
-      color += vec3(0.04, 0.02, 0.07) * min(1.0, warpEnergy * 0.55);
-      color += vec3(0.03, 0.03, 0.04);
+      float lightGain = mix(1.0, 0.96 + glow * 0.46, neonTweak);
+      color *= lightGain;
+      color += rim * vec3(0.46, 0.28, 0.10) * neonTweak;
+      color += vec3(0.04, 0.02, 0.07) * min(1.0, warpEnergy * 0.55) * neonTweak;
+      color += vec3(0.03, 0.03, 0.04) * neonTweak;
       float colorChroma = chromaOf(color);
-      if (colorChroma < 0.12) {
+      if (colorChroma < 0.012 && chromaTweak > 0.0001) {
         float accentMode = mod(v_paletteMode + 1.0, 5.0);
         vec3 accent = paletteByMode(fract(v_palette * 1.73 + iterRatio * 0.33), fract(v_palette + 0.37), paletteCycle + 0.83, accentMode);
         float fixAmount = smoothstep(0.12, 0.0, colorChroma);
-        color = mix(color, accent + vec3(0.05, 0.03, 0.02), 0.16 + fixAmount * 0.52);
+        color = mix(color, accent + vec3(0.05, 0.03, 0.02), (0.16 + fixAmount * 0.52) * chromaTweak);
       }
 
-      float alpha = smoothstep(edge + 0.06, edge - 0.05, r);
+      float alphaEdge = isJulia ? edge : edge * NON_JULIA_OUTER_PAD;
+      float alpha = smoothstep(alphaEdge + 0.06, alphaEdge - 0.05, r);
       if (isJulia) {
         float boundaryBand = smoothstep(0.36, 0.78, iterRatio) * (1.0 - smoothstep(0.88, 0.997, iterRatio));
         float interior = step(float(maxIter), float(iBreak));
@@ -353,8 +384,25 @@ function createFractalRenderer(glCtx) {
           float ghost = 0.06 * smoothstep(1.14, 0.26, r) * (0.4 + 0.6 * abs(sin((samplePoint.x + samplePoint.y) * 9.0 + v_palette * 6.28318)));
           alpha = max(alpha, ghost);
         }
-        color += vec3(0.06, 0.05, 0.08) * boundaryBand;
+        color += vec3(0.06, 0.05, 0.08) * boundaryBand * neonTweak;
       }
+
+      if (u_perimeterOn < 0.5) {
+        // Outlineless mode: darken toward black, but fail-open so fractaloids never vanish.
+        float outsideNearBoundary = (1.0 - insideMask) * smoothstep(0.46, 0.997, iterRatio);
+        float bandEdge = abs(fract(bandCoordWide * 1.35 + bandPhase * 0.31) - 0.5);
+        float outsideBand = outsideNearBoundary * (1.0 - smoothstep(0.23, 0.49, bandEdge));
+        float insideFilaments = insideMask * pow(clamp(trapTone, 0.0, 1.0), 1.35);
+        float silhouette = max(outsideBand * 0.95 + outsideNearBoundary * 0.32, insideFilaments);
+        float radialMask = smoothstep(1.18, 0.04, r);
+        float noir = clamp(silhouette * radialMask, 0.0, 1.0);
+
+        // Visibility floor prevents the whole sprite from dropping to pure black/transparent.
+        float keep = max(noir, 0.78 + outsideNearBoundary * 0.22 + insideMask * 0.10);
+        color *= keep;
+        alpha *= clamp(0.18 + keep * 1.12, 0.18, 1.0);
+      }
+
       outColor = vec4(color, alpha);
     }
   `;
@@ -443,6 +491,9 @@ function createFractalRenderer(glCtx) {
   const uTime = glCtx.getUniformLocation(program, 'u_time');
   const uWarpCount = glCtx.getUniformLocation(program, 'u_warpCount');
   const uWarpBullets = glCtx.getUniformLocation(program, 'u_warpBullets[0]');
+  const uPerimeterOn = glCtx.getUniformLocation(program, 'u_perimeterOn');
+  const uChromaTweak = glCtx.getUniformLocation(program, 'u_chromaTweak');
+  const uNeonTweak = glCtx.getUniformLocation(program, 'u_neonTweak');
 
   const data = new Float32Array(maxInstances * floatsPerInstance);
   const warpData = new Float32Array(maxWarpBullets * 3);
@@ -454,7 +505,7 @@ function createFractalRenderer(glCtx) {
     viewportH = pixelH;
   }
 
-  function render(list, timeSec, dpr, warpBullets = []) {
+  function render(list, timeSec, dpr, warpBullets = [], options = null) {
     glCtx.viewport(0, 0, viewportW, viewportH);
     glCtx.clearColor(0, 0, 0, 0);
     glCtx.clear(glCtx.COLOR_BUFFER_BIT);
@@ -501,6 +552,12 @@ function createFractalRenderer(glCtx) {
     glCtx.uniform1f(uTime, timeSec);
     glCtx.uniform1i(uWarpCount, warpCount);
     glCtx.uniform3fv(uWarpBullets, warpData);
+    const perimeterOn = options && options.perimeterOn ? 1.0 : 0.0;
+    const chromaTweak = options && typeof options.chromaTweak === 'number' ? options.chromaTweak : 1.0;
+    const neonTweak = options && typeof options.neonTweak === 'number' ? options.neonTweak : 1.0;
+    glCtx.uniform1f(uPerimeterOn, perimeterOn);
+    glCtx.uniform1f(uChromaTweak, chromaTweak);
+    glCtx.uniform1f(uNeonTweak, neonTweak);
     glCtx.bindVertexArray(vao);
     glCtx.bindBuffer(glCtx.ARRAY_BUFFER, instances);
     glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, data.subarray(0, count * floatsPerInstance));

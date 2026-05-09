@@ -237,6 +237,11 @@
 
   body.mobile #touch-controls { display: flex; }
 
+  body.playing #game-wrap,
+  body.playing #game-wrap * {
+    cursor: none !important;
+  }
+
   .hidden { display: none !important; }
 
   .ascii-rock {

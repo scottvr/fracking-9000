@@ -35,6 +35,7 @@
         e.preventDefault();
       } else if (e.code === 'Space') {
         keys.fire = true;
+        onStartRequested();
         e.preventDefault();
       } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         if (!keys.hyper) hyperPressed = true;
