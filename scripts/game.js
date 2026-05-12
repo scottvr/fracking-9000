@@ -290,9 +290,9 @@
   const SHIP_MAX_SPEED = 666;
   const BULLET_SPEED = 666;
   const BULLET_LIFE = 0.85;
-  const MAX_BULLETS = 16; // power-of-two ammo ceiling
+  const MAX_BULLETS = 8; // power-of-two ammo ceiling
   const FIRE_COOLDOWN_BASE = 0.02;
-  const FIRE_PATTERN = [ 4, 4, 2, 2, 8, 8 ];
+  const FIRE_PATTERN = [ 8, 4, 2, 2, 1 ];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
   const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia' | 'mandelbrot'
@@ -349,7 +349,7 @@
     : { x: 1.1, y: 0.45, w: 5.6, h: 5.6 };
   const SHIP_ICON_STROKE_WIDTH = shipIconAsset && typeof shipIconAsset.strokeWidth === 'number'
     ? shipIconAsset.strokeWidth
-    : 0.23;
+    : 0.19;
   let shipIconPath = null;
   if (typeof Path2D === 'function' && shipIconAsset && typeof shipIconAsset.pathD === 'string') {
     try {

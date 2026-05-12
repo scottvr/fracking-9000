@@ -33,8 +33,8 @@
       a.y += a.vy * dt;
       a.angle += a.spin * dt;
       a.age += dt;
-      const lifeT = a.age / Math.max(0.0001, a.lifeSpan);
-      const growthSpan = Math.max(0.0001, a.growthMax - a.growthStart);
+      const lifeT = clamp(a.age / Math.max(0.0001, a.lifeSpan), 0, 1);
+      const growthSpan = Math.max(0, a.growthMax - a.growthStart);
       const scale = a.growthStart + growthSpan * lifeT;
       a.r = a.baseR * scale;
       const zoomScale = Math.max(scale, 0.0001);
