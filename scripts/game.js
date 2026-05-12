@@ -76,8 +76,19 @@
   if (modeQuery && modeQuery !== 'native' && modeQuery !== 'arcade_640') {
     console.warn(`[Render mode] Unknown mode "${modeQueryRaw}". Falling back to "native".`);
   }
-  const ARCADE_WIDTH = 640;
-  const ARCADE_HEIGHT = 480;
+  const ARCADE_RES_PRESETS = {
+    '640x480': { w: 640, h: 480 },
+    '1024x768': { w: 1024, h: 768 },
+    '1280x960': { w: 1280, h: 960 }
+  };
+  const ARCADE_RES_DEFAULT = '1024x768';
+  const arcadeResQueryRaw = (urlParams.get('arcade_res') || urlParams.get('arcadeRes') || '').trim().toLowerCase();
+  const arcadeResKey = ARCADE_RES_PRESETS[arcadeResQueryRaw] ? arcadeResQueryRaw : ARCADE_RES_DEFAULT;
+  if (arcadeResQueryRaw && !ARCADE_RES_PRESETS[arcadeResQueryRaw]) {
+    console.warn(`[Render mode] Unknown arcade resolution "${arcadeResQueryRaw}". Falling back to "${ARCADE_RES_DEFAULT}".`);
+  }
+  const ARCADE_WIDTH = ARCADE_RES_PRESETS[arcadeResKey].w;
+  const ARCADE_HEIGHT = ARCADE_RES_PRESETS[arcadeResKey].h;
   const ARCADE_GLOW_QUALITY = 'medium'; // 'low' | 'medium' | 'high'
   const NATIVE_GLOW_QUALITY = 'high';
   const IS_ARCADE_640 = RENDER_MODE === 'arcade_640';

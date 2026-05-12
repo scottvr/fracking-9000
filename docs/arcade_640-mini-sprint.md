@@ -6,7 +6,8 @@ Status: `planning ready`
 ## Locked Decisions
 
 - [x] Fixed internal render resolution and world simulation resolution.
-- [x] Default target: `640x480` (support `480x640` portrait as a mode variant if needed).
+- [x] Internal render target is fixed 4:3 and preset-driven in arcade mode.
+- [x] Default arcade preset: `1024x768` (with test presets `640x480` and `1280x960`).
 - [x] Integer scaling is preferred.
 - [x] Default vector glow tier in `arcade_640`: `medium`.
 
@@ -48,8 +49,8 @@ Ship a selectable `arcade_640` mode that:
    - Files: `scripts/game.js`
    - Add constants/settings:
      - `RENDER_MODE` (`native`, `arcade_640`)
-     - `ARCADE_WIDTH = 640`
-     - `ARCADE_HEIGHT = 480`
+     - `ARCADE_RES_PRESETS` (`640x480`, `1024x768`, `1280x960`)
+     - `ARCADE_RES_DEFAULT = 1024x768`
      - `ARCADE_GLOW_QUALITY = 'medium'`
    - Add helper booleans for mode checks to reduce branching noise.
    - Done when:
@@ -57,7 +58,11 @@ Ship a selectable `arcade_640` mode that:
 
 2. [x] Task 2 - Implement fixed internal canvas sizing for `arcade_640`
    - Files: `scripts/game.js` (`resize()` path)
-   - In `arcade_640`, set internal canvas pixel dimensions directly to `640x480`.
+   - In `arcade_640`, set internal canvas pixel dimensions directly to fixed 4:3 preset dimensions.
+   - Presets available via query param:
+     - `?mode=arcade_640&arcadeRes=640x480`
+     - `?mode=arcade_640&arcadeRes=1024x768`
+     - `?mode=arcade_640&arcadeRes=1280x960`
    - Do not multiply internal buffer by device DPR in this mode.
    - Apply same sizing policy to both `#game` and `#fractal-layer`.
    - Done when:
