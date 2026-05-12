@@ -55,7 +55,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Game boots with no behavior change in `native`.
 
-2. [ ] Task 2 - Implement fixed internal canvas sizing for `arcade_640`
+2. [x] Task 2 - Implement fixed internal canvas sizing for `arcade_640`
    - Files: `scripts/game.js` (`resize()` path)
    - In `arcade_640`, set internal canvas pixel dimensions directly to `640x480`.
    - Do not multiply internal buffer by device DPR in this mode.

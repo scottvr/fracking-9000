@@ -71,7 +71,7 @@
   // RENDER MODES (Task 1 scaffolding)
   // ============================================================
   const modeQueryRaw = (urlParams.get('mode') || '').trim().toLowerCase();
-  const modeQuery = modeQueryRaw === 'native' : modeQueryRaw;
+  const modeQuery = modeQueryRaw;
   const RENDER_MODE = modeQuery === 'arcade_640' ? 'arcade_640' : 'native'; // 'native' | 'arcade_640'
   if (modeQuery && modeQuery !== 'native' && modeQuery !== 'arcade_640') {
     console.warn(`[Render mode] Unknown mode "${modeQueryRaw}". Falling back to "native".`);
@@ -142,20 +142,38 @@
 
   function resize() {
     if (!canvas || !ctx || !fractalCanvas) return;
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
     const wrap = document.getElementById('game-wrap');
     if (!wrap) return;
-    W = wrap.clientWidth;
-    H = wrap.clientHeight;
-    canvas.style.width = W + 'px';
-    canvas.style.height = H + 'px';
-    canvas.width = Math.floor(W * DPR);
-    canvas.height = Math.floor(H * DPR);
-    fractalCanvas.style.width = W + 'px';
-    fractalCanvas.style.height = H + 'px';
-    fractalCanvas.width = Math.floor(W * DPR);
-    fractalCanvas.height = Math.floor(H * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const wrapWidth = wrap.clientWidth;
+    const wrapHeight = wrap.clientHeight;
+    if (IS_ARCADE_640) {
+      DPR = 1;
+      // Task 2: fixed low-res internal buffers (Task 3 adds integer scaling/letterboxing).
+      W = ARCADE_WIDTH;
+      H = ARCADE_HEIGHT;
+      canvas.style.width = wrapWidth + 'px';
+      canvas.style.height = wrapHeight + 'px';
+      canvas.width = ARCADE_WIDTH;
+      canvas.height = ARCADE_HEIGHT;
+      fractalCanvas.style.width = wrapWidth + 'px';
+      fractalCanvas.style.height = wrapHeight + 'px';
+      fractalCanvas.width = ARCADE_WIDTH;
+      fractalCanvas.height = ARCADE_HEIGHT;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } else {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = wrapWidth;
+      H = wrapHeight;
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      fractalCanvas.style.width = W + 'px';
+      fractalCanvas.style.height = H + 'px';
+      fractalCanvas.width = Math.floor(W * DPR);
+      fractalCanvas.height = Math.floor(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
     if (fractalRenderer) {
       fractalRenderer.resize(fractalCanvas.width, fractalCanvas.height);
     }
