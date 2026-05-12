@@ -27,7 +27,6 @@
 
     function updateFractaloid(a, dt, helpers = {}) {
       const wrap = typeof helpers.wrap === 'function' ? helpers.wrap : () => {};
-      const isJuliaMode = typeof helpers.isJuliaMode === 'function' ? helpers.isJuliaMode : () => false;
       const fract = typeof helpers.fract === 'function' ? helpers.fract : (v) => v - Math.floor(v);
 
       a.x += a.vx * dt;
@@ -39,11 +38,8 @@
       const scale = a.growthStart + growthSpan * lifeT;
       a.r = a.baseR * scale;
       const zoomScale = Math.max(scale, 0.0001);
-      if (isJuliaMode(a.mode)) {
-        a.fzoom = a.baseFzoom / zoomScale;
-      } else {
-        a.fzoom = a.baseFzoom * zoomScale;
-      }
+      // Keep fractal domain-to-silhouette ratio stable as the rock grows.
+      a.fzoom = a.baseFzoom / zoomScale;
       const hpT = a.maxHp > 1 ? (1 - a.hp / a.maxHp) : 0;
       const growthForCycle = Math.min(1, lifeT);
       const cycleBoost = a.isBoss ? (1.4 + hpT * 2.8 + growthForCycle * 1.7) : 1;
@@ -83,6 +79,8 @@
       const fractalRenderer = args.fractalRenderer || null;
       const fractaloidEffects = args.fractaloidEffects || { drawSpawnTelegraph: () => {} };
       const perimeterMode = args.perimeterMode || 'none';
+      const colorizerMode = args.colorizerMode || 'classic';
+      const enhancedLiftMix = args.enhancedLiftMix !== false;
       const chromaTweak = args.chromaTweak != null ? args.chromaTweak : 1;
       const neonTweak = args.neonTweak != null ? args.neonTweak : 0;
       const drawPerimeter = typeof args.drawPerimeter === 'function'
@@ -90,6 +88,7 @@
         : (a) => drawFractaloidPerimeter(ctx, a, true);
 
       const perimeterOn = perimeterMode === 'polygon';
+      const colorEnhance = colorizerMode === 'enhanced';
       const diveMode = hasDive();
       const renderChromaTweak = diveMode ? 1 : chromaTweak;
       const renderNeonTweak = diveMode ? Math.max(neonTweak, 0.24) : neonTweak;
@@ -98,7 +97,9 @@
           perimeterOn,
           chromaTweak: renderChromaTweak,
           neonTweak: renderNeonTweak,
-          diveMode
+          diveMode,
+          colorEnhance,
+          liftMixOn: enhancedLiftMix
         });
         if (perimeterOn) {
           for (const a of fractaloids) drawPerimeter(a);

@@ -198,7 +198,7 @@
     ? window.FrackingInputFeel.create({
         keys,
         consumeHyperPressed: () => inputSystem.consumeHyperPressed(),
-        fireGraceSec: 0.09,
+        fireGraceSec: 0.06,
         thrustGraceSec: 0.08,
         hyperBufferSec: 0.22
       })
@@ -287,11 +287,11 @@
   const SHIP_TURN = 4.0 // rad/s
   const SHIP_THRUST = 220; // px/s^2
   const SHIP_FRICTION = 0.4; // per second
-  const SHIP_MAX_SPEED = 420;
-  const BULLET_SPEED = 540;
+  const SHIP_MAX_SPEED = 666;
+  const BULLET_SPEED = 666;
   const BULLET_LIFE = 0.85;
   const MAX_BULLETS = 16; // power-of-two ammo ceiling
-  const FIRE_COOLDOWN_BASE = 0.03;
+  const FIRE_COOLDOWN_BASE = 0.02;
   const FIRE_PATTERN = [ 4, 4, 2, 2, 8, 8 ];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
@@ -336,8 +336,11 @@
       };
   const FRACTALOID_PALETTE_MODES = { cosmic: 0, ember: 1, firefly: 2, gold: 3, plasma: 4 };
   const FRACTALOID_PERIMETER_MODE = 'none'; // 'none' | 'polygon'
-  const FRACTALOID_CHROMA_TWEAK = 0.5; // 0..1, set to 0 to disable chroma/luma rescue boosts
-  const FRACTALOID_NEON_TWEAK = 0.01; // 0..1, set to 0 for flatter/older look
+  const FRACTALOID_COLORIZER_MODE = 'classic'; // 'classic' | 'enhanced'
+  const FRACTALOID_COLORIZER_ENHANCED = FRACTALOID_COLORIZER_MODE === 'enhanced';
+  const FRACTALOID_ENHANCED_LIFTMIX = false; // set true to re-enable luma-lift rescue in enhanced mode
+  const FRACTALOID_CHROMA_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 1.0 : 0.0; // rescue boosts are enhanced-only
+  const FRACTALOID_NEON_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 0.1 : 0.0; // boosted glow path is enhanced-only
   const SAUCER_FRACTAL_CLASS = 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch'
   const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch'];
   const shipIconAsset = window.FrackingShipIcon || null;
@@ -1098,9 +1101,15 @@
     const growthMax = FRACTALOID_GROWTH_SCALE[sizeKey] * profile.growthMul * rand(1.02, 1.13);
     const lifeSpan = (FRACTALOID_GROWTH_LIFE[sizeKey] * rand(0.9, 1.12)) / profile.growthRate;
     const baseFzoom = fractal.fzoom;
+    const initialZoomScale = Math.max(growthStart, 0.0001);
+    const initialFzoom = baseFzoom / initialZoomScale;
     const zoomRate = profile.zoomRate * rand(0.9, 1.1);
     const maxHp = options.hp || (isBoss ? BOSS_BASE_HP + Math.floor(wave / BOSS_WAVE_INTERVAL) : 1);
-    const seedCycleRate = options.seedCycleRate || (isBoss ? 0.29 + wave * 0.01 : rand(0.003, 0.018));
+    const seedCycleRate = options.seedCycleRate || (
+      isBoss
+        ? 0.29 + wave * 0.01
+        : (FRACTALOID_COLORIZER_ENHANCED ? rand(0.012, 0.065) : rand(0.003, 0.018))
+    );
     return {
       x: x + rand(-jitter, jitter),
       y: y + rand(-jitter, jitter),
@@ -1127,7 +1136,7 @@
       fx: fractal.fx,
       fy: fractal.fy,
       baseFzoom,
-      fzoom: isJuliaMode(fractal.mode) ? baseFzoom * 1.08 : baseFzoom,
+      fzoom: initialFzoom,
       fseed: fractal.fseed,
       frot: fractal.frot,
       className: fractal.className || getFractaloidClassByMode(fractal.mode),
@@ -1207,6 +1216,8 @@
       fractalRenderer,
       fractaloidEffects,
       perimeterMode: FRACTALOID_PERIMETER_MODE,
+      colorizerMode: FRACTALOID_COLORIZER_MODE,
+      enhancedLiftMix: FRACTALOID_ENHANCED_LIFTMIX,
       chromaTweak: FRACTALOID_CHROMA_TWEAK,
       neonTweak: FRACTALOID_NEON_TWEAK,
       drawPerimeter: (a) => drawFractaloid(a)
