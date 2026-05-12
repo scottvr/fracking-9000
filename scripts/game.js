@@ -67,6 +67,23 @@
   const urlParams = new URLSearchParams(window.location.search);
   const perfOverlayEnabledByQuery = urlParams.get('perf') === '1' || urlParams.get('perfOverlay') === '1';
 
+  // ============================================================
+  // RENDER MODES (Task 1 scaffolding)
+  // ============================================================
+  const modeQueryRaw = (urlParams.get('mode') || '').trim().toLowerCase();
+  const modeQuery = modeQueryRaw === 'native' : modeQueryRaw;
+  const RENDER_MODE = modeQuery === 'arcade_640' ? 'arcade_640' : 'native'; // 'native' | 'arcade_640'
+  if (modeQuery && modeQuery !== 'native' && modeQuery !== 'arcade_640') {
+    console.warn(`[Render mode] Unknown mode "${modeQueryRaw}". Falling back to "native".`);
+  }
+  const ARCADE_WIDTH = 640;
+  const ARCADE_HEIGHT = 480;
+  const ARCADE_GLOW_QUALITY = 'medium'; // 'low' | 'medium' | 'high'
+  const NATIVE_GLOW_QUALITY = 'high';
+  const IS_ARCADE_640 = RENDER_MODE === 'arcade_640';
+  const IS_NATIVE_RENDER = !IS_ARCADE_640;
+  const ACTIVE_GLOW_QUALITY = IS_ARCADE_640 ? ARCADE_GLOW_QUALITY : NATIVE_GLOW_QUALITY;
+
   const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   if (isMobile) {
     document.body.classList.add('mobile');
@@ -271,7 +288,9 @@
     ? window.FrackingPerfMetrics.create({
         overlayVisible: perfOverlayEnabledByQuery,
         metaProvider: () => ({
-          mode: 'native',
+          mode: IS_NATIVE_RENDER ? 'native' : 'arcade_640',
+          glowQuality: ACTIVE_GLOW_QUALITY,
+          arcadeBase: `${ARCADE_WIDTH}x${ARCADE_HEIGHT}`,
           state,
           wave,
           viewport: `${W}x${H}`,

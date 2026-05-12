@@ -44,7 +44,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - we can produce repeatable labeled baseline snapshots before `arcade_640` changes.
 
-1. [ ] Task 1 - Add mode/config scaffolding
+1. [x] Task 1 - Add mode/config scaffolding
    - Files: `scripts/game.js`
    - Add constants/settings:
      - `RENDER_MODE` (`native`, `arcade_640`)
@@ -105,6 +105,9 @@ Ship a selectable `arcade_640` mode that:
 8. [ ] Task 8 - Add mode toggle + quick sanity instrumentation
    - Files: `scripts/game.js` (and HUD text only if useful)
    - Add a low-friction way to switch modes for testing (constant or temporary key toggle).
+   - `mode` query-param switching is available for testing now:
+     - `?mode=native`
+     - `?mode=arcade_640`
    - Add lightweight FPS/frame-time readout during development if needed.
    - Done when:
      - Easy A/B between `native` and `arcade_640`.
