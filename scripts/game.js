@@ -70,11 +70,12 @@
   // ============================================================
   // RENDER MODES (Task 1 scaffolding)
   // ============================================================
+  const DEFAULT_RENDER_MODE = 'arcade_640';
   const modeQueryRaw = (urlParams.get('mode') || '').trim().toLowerCase();
-  const modeQuery = modeQueryRaw;
-  const RENDER_MODE = modeQuery === 'arcade_640' ? 'arcade_640' : 'native'; // 'native' | 'arcade_640'
-  if (modeQuery && modeQuery !== 'native' && modeQuery !== 'arcade_640') {
-    console.warn(`[Render mode] Unknown mode "${modeQueryRaw}". Falling back to "native".`);
+  const modeQuery = modeQueryRaw || DEFAULT_RENDER_MODE;
+  const RENDER_MODE = modeQuery === 'native' ? 'native' : 'arcade_640'; // 'native' | 'arcade_640'
+  if (modeQueryRaw && modeQueryRaw !== 'native' && modeQueryRaw !== 'arcade_640') {
+    console.warn(`[Render mode] Unknown mode "${modeQueryRaw}". Falling back to "${DEFAULT_RENDER_MODE}".`);
   }
   const ARCADE_RES_PRESETS = {
     '640x480': { w: 640, h: 480 },

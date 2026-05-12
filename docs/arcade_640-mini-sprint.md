@@ -101,6 +101,16 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Visual style remains coherent with measurable performance relief.
 
+6.5 [x] Task 6.5 - Make arcade mode the no-query default for local launches
+   - Files: `scripts/game.js`
+   - Default `RENDER_MODE` to `arcade_640` when `mode` query param is absent.
+   - Keep `ARCADE_RES_DEFAULT = 1024x768` and use it when `arcadeRes`/`arcade_res` is absent.
+   - Keep URL overrides for A/B:
+     - `?mode=native`
+     - `?mode=arcade_640&arcadeRes=1024x768` (or other preset)
+   - Done when:
+     - Opening `index.html` without params boots into `arcade_640` at `1024x768`.
+
 7. [ ] Task 7 - Tune CRT background black for arcade mode
    - Files: `styles/game.css`
    - Keep lifted near-black (not pure `#000`) and ensure letterbox areas visually match.
