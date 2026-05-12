@@ -91,7 +91,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Dive controls feel correct and predictable in scaled mode.
 
-6. [ ] Task 6 - Add vector glow quality tiers and wire `medium` default
+6. [x] Task 6 - Add vector glow quality tiers and wire `medium` default
    - Files: `scripts/game.js` (`strokeWithVectorGlow` + config plumbing)
    - Tier behavior:
      - `high`: halo + body + core (current rich style)

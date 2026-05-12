@@ -94,6 +94,38 @@
   const IS_ARCADE_640 = RENDER_MODE === 'arcade_640';
   const IS_NATIVE_RENDER = !IS_ARCADE_640;
   const ACTIVE_GLOW_QUALITY = IS_ARCADE_640 ? ARCADE_GLOW_QUALITY : NATIVE_GLOW_QUALITY;
+  const VECTOR_GLOW_TIERS = {
+    high: {
+      // Rich arcade-vector look: full halo + body + tight core.
+      haloWidthMulScale: 1.0,
+      haloAlphaScale: 1.0,
+      blurScale: 1.0,
+      bodyWidthMulScale: 1.0,
+      bodyAlphaScale: 1.0,
+      coreWidthMulScale: 1.0,
+      coreAlphaScale: 1.0
+    },
+    medium: {
+      // Performance-oriented: lighter halo with a narrower, crisp core.
+      haloWidthMulScale: 0.9,
+      haloAlphaScale: 0.62,
+      blurScale: 0.68,
+      bodyWidthMulScale: 0.96,
+      bodyAlphaScale: 0.9,
+      coreWidthMulScale: 0.88,
+      coreAlphaScale: 1.05
+    },
+    low: {
+      // Core-first: minimal halo, restrained body, bright center line.
+      haloWidthMulScale: 0.8,
+      haloAlphaScale: 0.22,
+      blurScale: 0.42,
+      bodyWidthMulScale: 0.9,
+      bodyAlphaScale: 0.66,
+      coreWidthMulScale: 1.24,
+      coreAlphaScale: 1.1
+    }
+  };
 
   const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   if (isMobile) {
@@ -660,17 +692,27 @@
 
   function strokeWithVectorGlow(context, drawStrokePath, opts = {}) {
     if (!context || typeof drawStrokePath !== 'function') return;
+    const tierKeyRaw = typeof opts.glowQuality === 'string' ? opts.glowQuality : ACTIVE_GLOW_QUALITY;
+    const tierKey = tierKeyRaw.toLowerCase();
+    const tier = VECTOR_GLOW_TIERS[tierKey] || VECTOR_GLOW_TIERS.high;
     const baseAlpha = context.globalAlpha;
     const baseWidth = Number.isFinite(opts.baseWidth) ? opts.baseWidth : context.lineWidth;
-    const haloWidthMul = Number.isFinite(opts.haloWidthMul) ? opts.haloWidthMul : 1.85;
-    const haloAlpha = Number.isFinite(opts.haloAlpha) ? opts.haloAlpha : 0.22;
-    const bodyWidthMul = Number.isFinite(opts.bodyWidthMul) ? opts.bodyWidthMul : 1.0;
-    const bodyAlpha = Number.isFinite(opts.bodyAlpha) ? opts.bodyAlpha : 0.58;
-    const coreWidthMul = Number.isFinite(opts.coreWidthMul) ? opts.coreWidthMul : 0.50;
-    const coreAlpha = Number.isFinite(opts.coreAlpha) ? opts.coreAlpha : 1.0;
-    const blur = Number.isFinite(opts.blur) ? opts.blur : 4.8;
+    const haloWidthMulBase = Number.isFinite(opts.haloWidthMul) ? opts.haloWidthMul : 1.85;
+    const haloAlphaBase = Number.isFinite(opts.haloAlpha) ? opts.haloAlpha : 0.22;
+    const bodyWidthMulBase = Number.isFinite(opts.bodyWidthMul) ? opts.bodyWidthMul : 1.0;
+    const bodyAlphaBase = Number.isFinite(opts.bodyAlpha) ? opts.bodyAlpha : 0.58;
+    const coreWidthMulBase = Number.isFinite(opts.coreWidthMul) ? opts.coreWidthMul : 0.50;
+    const coreAlphaBase = Number.isFinite(opts.coreAlpha) ? opts.coreAlpha : 1.0;
+    const blurBase = Number.isFinite(opts.blur) ? opts.blur : 4.8;
+    const haloWidthMul = haloWidthMulBase * tier.haloWidthMulScale;
+    const haloAlpha = haloAlphaBase * tier.haloAlphaScale;
+    const bodyWidthMul = bodyWidthMulBase * tier.bodyWidthMulScale;
+    const bodyAlpha = bodyAlphaBase * tier.bodyAlphaScale;
+    const coreWidthMul = coreWidthMulBase * tier.coreWidthMulScale;
+    const coreAlpha = Math.min(1.25, coreAlphaBase * tier.coreAlphaScale);
+    const blur = blurBase * tier.blurScale;
     const glowEnabled = opts.glowEnabled !== false;
-    const hasHalo = glowEnabled && haloAlpha > 0;
+    const hasHalo = glowEnabled && haloAlpha > 0.0001;
     const path = opts.path || null;
 
     context.save();
