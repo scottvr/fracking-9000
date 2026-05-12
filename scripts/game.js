@@ -150,6 +150,7 @@
   }
 
   let W = 0, H = 0, DPR = 1;
+  let VIEW_W = 0, VIEW_H = 0;
 
   function placeCanvasLayer(layer, x, y, width, height) {
     if (!layer) return;
@@ -167,6 +168,8 @@
     if (!wrap) return;
     const wrapWidth = wrap.clientWidth;
     const wrapHeight = wrap.clientHeight;
+    VIEW_W = wrapWidth;
+    VIEW_H = wrapHeight;
     if (IS_ARCADE_640) {
       DPR = 1;
       // Task 2 + Task 3: fixed low-res internal buffers with centered integer upscale + letterbox.
@@ -335,7 +338,8 @@
           arcadeBase: `${ARCADE_WIDTH}x${ARCADE_HEIGHT}`,
           state,
           wave,
-          viewport: `${W}x${H}`,
+          viewport: `${VIEW_W}x${VIEW_H}`,
+          world: `${W}x${H}`,
           render: `${canvas ? canvas.width : 0}x${canvas ? canvas.height : 0}`,
           dpr: DPR
         })
@@ -570,8 +574,8 @@
     { name: 'Needle', focusX: -1.25066, focusY: 0.02012, seedBias: 0.56, spread: 0.62, zoomBase: 1.86 },
     { name: 'Elephant', focusX: 0.285, focusY: 0.012, seedBias: 0.78, spread: 0.72, zoomBase: 1.78 }
   ];
-  const SAUCER_LARGE = { r: 21, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
-  const SAUCER_SMALL = { r: 19, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.75 };
+  const SAUCER_LARGE = { r: 22, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
+  const SAUCER_SMALL = { r: 21, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.75 };
   gameplaySystems = (window.FrackingGameplaySystems && typeof window.FrackingGameplaySystems.create === 'function')
     ? window.FrackingGameplaySystems.create({
         ctx,
@@ -1795,8 +1799,10 @@
       saucerBullets: saucerBullets.length,
       particles: particles.length,
       shockwaves: shockwaves.length,
-      viewportWidth: W,
-      viewportHeight: H,
+      viewportWidth: VIEW_W,
+      viewportHeight: VIEW_H,
+      worldWidth: W,
+      worldHeight: H,
       renderWidth: canvas ? canvas.width : 0,
       renderHeight: canvas ? canvas.height : 0,
       dpr: DPR

@@ -77,7 +77,7 @@ Ship a selectable `arcade_640` mode that:
      - No stretching distortion.
      - Pixel edges stay crisp.
 
-4. [ ] Task 4 - Bind world simulation dimensions to arcade base res
+4. [x] Task 4 - Bind world simulation dimensions to arcade base res
    - Files: `scripts/game.js` (W/H assignments and resize lifecycle)
    - In `arcade_640`, force logical world dimensions used by gameplay systems to selected fixed arcade preset dimensions.
    - Ensure spawn/wrap/collision systems use this fixed logical space.
