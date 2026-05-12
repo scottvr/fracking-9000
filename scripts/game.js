@@ -28,6 +28,24 @@
   if (!(window.FrackingFunPack && typeof window.FrackingFunPack.create === 'function')) {
     noteBootWarning('Fun pack module missing; adaptive pacing/combo simplified.');
   }
+  if (!(window.FrackingFractaloidClasses && typeof window.FrackingFractaloidClasses.create === 'function')) {
+    noteBootCritical('Fractaloid classes module missing; class catalog unavailable.');
+  }
+  if (!(window.FrackingFractaloidViewfit && typeof window.FrackingFractaloidViewfit.create === 'function')) {
+    noteBootCritical('Fractaloid view-fit module missing; fractal tuning unavailable.');
+  }
+  if (!(window.FrackingFractaloidRuntime && typeof window.FrackingFractaloidRuntime.create === 'function')) {
+    noteBootCritical('Fractaloid runtime module missing; fractaloid orchestration unavailable.');
+  }
+  if (!(window.FrackingFractaloidCombat && typeof window.FrackingFractaloidCombat.create === 'function')) {
+    noteBootWarning('Fractaloid combat module missing; using inline combat fallback.');
+  }
+  if (!(window.FrackingInputFeel && typeof window.FrackingInputFeel.create === 'function')) {
+    noteBootWarning('Input-feel module missing; using direct input without tap grace/buffer.');
+  }
+  if (!(window.FrackingThreatCues && typeof window.FrackingThreatCues.create === 'function')) {
+    noteBootWarning('Threat-cues module missing; nearest threat rings disabled.');
+  }
   const fractalRendererFactory = (window.FrackingFractalRenderer && typeof window.FrackingFractalRenderer.create === 'function')
     ? window.FrackingFractalRenderer.create
     : null;
@@ -173,27 +191,33 @@
         destroy: () => {}
       };
   const keys = inputSystem.keys;
+  const inputFeelSystem = (window.FrackingInputFeel && typeof window.FrackingInputFeel.create === 'function')
+    ? window.FrackingInputFeel.create({
+        keys,
+        consumeHyperPressed: () => inputSystem.consumeHyperPressed(),
+        fireGraceSec: 0.09,
+        thrustGraceSec: 0.08,
+        hyperBufferSec: 0.22
+      })
+    : (() => {
+        let hyperBuffered = false;
+        return {
+          tick: () => { hyperBuffered = !!inputSystem.consumeHyperPressed(); },
+          getIntents: () => ({ fire: !!keys.fire, thrust: !!keys.thrust }),
+          consumeHyperBuffered: () => {
+            const was = hyperBuffered;
+            hyperBuffered = false;
+            return was;
+          },
+          reset: () => { hyperBuffered = false; }
+        };
+      })();
+  let fractaloidRuntimeSystem = null;
+  let fractaloidCombatSystem = null;
 
   function nudgeFractalDive(code, shiftKey = false) {
-    if (state !== 'fractaldive' || !fractalDive) return false;
-    const d = fractalDive;
-    const panStep = Math.max(d.zoom * (shiftKey ? 0.38 : 0.16), 1e-7);
-    if (code === 'ArrowLeft' || code === 'KeyA') d.panX -= panStep;
-    else if (code === 'ArrowRight' || code === 'KeyD') d.panX += panStep;
-    else if (code === 'ArrowUp' || code === 'KeyW') d.panY -= panStep;
-    else if (code === 'ArrowDown' || code === 'KeyS') d.panY += panStep;
-    else if (code === 'KeyQ' || code === 'Minus' || code === 'NumpadSubtract') d.zoom = clampDiveZoom(d.zoom * FRACTAL_DIVE_ZOOM_STEP_OUT);
-    else if (code === 'KeyE' || code === 'Equal' || code === 'NumpadAdd') d.zoom = clampDiveZoom(d.zoom * FRACTAL_DIVE_ZOOM_STEP_IN);
-    else if (code === 'KeyR') {
-      d.panX = 0;
-      d.panY = 0;
-      d.zoom = clampDiveZoom(d.zoom);
-    } else if (code === 'Escape') {
-      exitFractalDive();
-    } else {
-      return false;
-    }
-    return true;
+    if (state !== 'fractaldive' || !fractaloidRuntimeSystem) return false;
+    return fractaloidRuntimeSystem.nudgeDive(code, shiftKey, () => exitFractalDive());
   }
 
   window.addEventListener('keydown', (e) => {
@@ -202,8 +226,8 @@
   });
 
   window.addEventListener('wheel', (e) => {
-    if (state !== 'fractaldive' || !fractalDive) return;
-    fractalDive.zoom = clampDiveZoom(fractalDive.zoom * (e.deltaY > 0 ? FRACTAL_DIVE_ZOOM_STEP_OUT : FRACTAL_DIVE_ZOOM_STEP_IN));
+    if (state !== 'fractaldive' || !fractaloidRuntimeSystem || !fractaloidRuntimeSystem.hasDive()) return;
+    fractaloidRuntimeSystem.wheelDive(e.deltaY);
     e.preventDefault();
   }, { passive: false });
 
@@ -224,10 +248,11 @@
   let shockwaves = [];
   let saucer = null;
   let saucerBullets = [];
+  let activeThreatCues = [];
   let saucerTimer = 0;
   let waveProfile = null;
   let activeFractaloidClass = 'mandelbrot';
-  let fractalDive = null;
+  let deathLifeSpent = false;
   const funPack = (window.FrackingFunPack && typeof window.FrackingFunPack.create === 'function')
     ? window.FrackingFunPack.create()
     : {
@@ -245,6 +270,12 @@
         modeTelegraphHue: () => 190,
         drawSpawnTelegraph: () => {}
       };
+  const threatCueSystem = (window.FrackingThreatCues && typeof window.FrackingThreatCues.create === 'function')
+    ? window.FrackingThreatCues.create({ ctx })
+    : {
+        compute: () => [],
+        draw: () => {}
+      };
   let wavePace = { spawnMul: 1, speedMul: 1, saucerCadenceMul: 1 };
 
   // Tunable constants (classic-ish)
@@ -259,122 +290,49 @@
   const FIRE_COOLDOWN_BASE = 0.04;
   const FIRE_PATTERN = [2, 2,  4, 2, 2, 4, 8, 4, 2];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
-  const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia' | 'mande
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
-  const FRACTALOID_CLASSES = ['tau', 'magnet', 'buffalo', 'tricorn', 'julia', 'mandelbrot'];
-  const FRACTALOID_CLASS_SEQUENCE = [ 'mandelbrot', 'magnet', 'julia', 'buffalo', 'tricorn', 'julia', 'mandelbrot', 'tau'];
+  const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia' | 'mandelbrot'
   const FRACTALOID_MIX_AFTER_CYCLE = true;
-  const FRACTALOID_CLASS_MODES = {
-    tau: 0,
-    julia: 1,
-    magnet: 2,
-    buffalo: 3,
-    tricorn: 4,
-    mandelbrot: 5 // compatibility alias
-  };
-  const FRACTALOID_MODE_NAMES = {
-    0: 'tau',
-    1: 'julia',
-    2: 'magnet',
-    3: 'buffalo',
-    4: 'tricorn',
-    5: 'mandelbrot'
-  };
-  const FRACTALOID_CLASS_SPECS = {
-    mandelbrot: {
-      mode: FRACTALOID_CLASS_MODES.mandelbrot,
-      label: 'MANDELBROT',
-      focusX: -0.450,
-      focusY: 0.003,
-      zoomBase: 1.02,
-      zoomVariance: 0.52,
-      zoomMin: 1.0,
-      zoomMax: 2.5,
-      spreadMul: 0.94,
-      waveZoomMul: 0.8,
-      childZoomMin: 0.62,
-      childZoomMax: 0.92,
-      childTangent: 0.31
-    },
-    tau: {
-      mode: FRACTALOID_CLASS_MODES.tau,
-      label: 'TAU BROT',
-      focusX: -0.222,
-      focusY: 0.003,
-      zoomBase: 0.92,
-      zoomVariance: 0.52,
-      zoomMin: 0.38,
-      zoomMax: 2.35,
-      spreadMul: 0.94,
-      waveZoomMul: 0.58,
-      childZoomMin: 0.62,
-      childZoomMax: 0.82,
-      childTangent: 0.21
-    },
-    julia: {
-      mode: FRACTALOID_CLASS_MODES.julia,
-      label: 'JULIA',
-      focusX: -0.7445,
-      focusY: 0.1318,
-      zoomBase: 2.0,
-      zoomVariance: 0.56,
-      zoomMin: 1.5,
-      zoomMax: 2.5,
-      spreadMul: 1.0,
-      waveZoomMul: 0.52,
-      childZoomMin: 0.74,
-      childZoomMax: 0.92,
-      childTangent: 0.11
-    },
-    magnet: {
-      mode: FRACTALOID_CLASS_MODES.magnet,
-      label: 'MAGNET',
-      focusX: .5,
-      focusY: 0.0,
-      zoomBase: 1.0,
-      zoomVariance: 0.38,
-      zoomMin: 0.6,
-      zoomMax: 1.7,
-      spreadMul: 0.58,
-      waveZoomMul: 0.56,
-      childZoomMin: 0.64,
-      childZoomMax: 0.86,
-      childTangent: 0.18
-    },
-    buffalo: {
-      mode: FRACTALOID_CLASS_MODES.buffalo,
-      label: 'BUFFALO',
-      focusX: -1.813978835021709,
-      focusY: -0.18926374819102731,
-      zoomBase: 1 / 10.7,
-      zoomVariance: 0.034,
-      zoomMin: 0.026,
-      zoomMax: 0.24,
-      spreadMul: 0.42,
-      waveZoomMul: 0.36,
-      childZoomMin: 0.68,
-      childZoomMax: 0.9,
-      childTangent: 0.16
-    },
-    tricorn: {
-      mode: FRACTALOID_CLASS_MODES.tricorn,
-      label: 'TRICORN',
-      focusX: -0.485,
-      focusY: 0.0,
-      zoomBase: 1.04,
-      zoomVariance: 0.56,
-      zoomMin: 0.34,
-      zoomMax: 2.2,
-      spreadMul: 0.84,
-      waveZoomMul: 0.6,
-      childZoomMin: 0.6,
-      childZoomMax: 0.84,
-      childTangent: 0.2
-    }
-  };
+  const fractaloidClassSystem = (window.FrackingFractaloidClasses && typeof window.FrackingFractaloidClasses.create === 'function')
+    ? window.FrackingFractaloidClasses.create({
+        selectedClass: FRACTALOID_CLASS,
+        mixAfterCycle: FRACTALOID_MIX_AFTER_CYCLE
+      })
+    : {
+        classModes: { tau: 0, julia: 1, magnet: 2, buffalo: 3, tricorn: 4, mandelbrot: 5 },
+        classes: ['tau'],
+        classSequence: ['tau'],
+        autoDiveWaveInterval: 1,
+        getClassSequence: () => ['tau'],
+        getClassByMode: () => 'tau',
+        getClassSpec: () => ({ mode: 0, label: 'TAU BROT' }),
+        isJuliaMode: () => false,
+        hasCompletedCycle: () => false,
+        isMixedWave: () => false,
+        resolveClassForWave: () => 'tau',
+        pickClassForWaveSpawn: () => 'tau',
+        classLabel: () => 'TAU BROT'
+      };
+  const FRACTALOID_CLASSES = fractaloidClassSystem.classes;
+  const FRACTALOID_CLASS_SEQUENCE = fractaloidClassSystem.classSequence;
+  const FRACTALOID_CLASS_MODES = fractaloidClassSystem.classModes;
+  const FRACTAL_DIVE_AUTO_WAVE_INTERVAL = fractaloidClassSystem.autoDiveWaveInterval;
+  const fractaloidViewfitSystem = (window.FrackingFractaloidViewfit && typeof window.FrackingFractaloidViewfit.create === 'function')
+    ? window.FrackingFractaloidViewfit.create({
+        classModes: FRACTALOID_CLASS_MODES
+      })
+    : {
+        juliaViewAttempts: 14,
+        mandelViewAttempts: 10,
+        tuneJuliaView: (jx, jy, fx, fy, fzoom) => ({ fx, fy, fzoom, fill: 0.5 }),
+        tuneMandelbrotView: (mode, fx, fy, fzoom) => ({ fx, fy, fzoom, escape: 0.5 }),
+        deriveMandelZoomFloorRatio: () => 0.9,
+        centerFractaloidView: (mode, jx, jy, fx, fy) => ({ fx, fy }),
+        getJuliaAreaScale: () => 1.0
+      };
   const FRACTALOID_PALETTE_MODES = { cosmic: 0, ember: 1, firefly: 2, gold: 3, plasma: 4 };
   const FRACTALOID_PERIMETER_MODE = 'none'; // 'none' | 'polygon'
-  const FRACTALOID_CHROMA_TWEAK = 1.0; // 0..1, set to 0 to disable chroma/luma rescue boosts
+  const FRACTALOID_CHROMA_TWEAK = 0.5; // 0..1, set to 0 to disable chroma/luma rescue boosts
   const FRACTALOID_NEON_TWEAK = 0.01; // 0..1, set to 0 for flatter/older look
   const SAUCER_FRACTAL_CLASS = 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch'
   const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch'];
@@ -400,29 +358,6 @@
     { x: -0.7269, y: 0.1889 },
     { x: -0.74543, y: 0.11301 }
   ];
-  const JULIA_AREA_TARGET_FILL = 0.49;
-  const JULIA_AREA_MIN_SCALE = 3.66;
-  const JULIA_AREA_MAX_SCALE = 4.0;
-  const JULIA_AREA_SCALE_BLEND = 0.58;
-  const JULIA_AREA_SAMPLE_GRID = 17;
-  const JULIA_AREA_MAX_ITER = 76;
-  const JULIA_VISIBLE_FILL_MIN = .055;
-  const JULIA_VIEW_ATTEMPTS = 14;
-  const JULIA_SHAPE_SCALE_FAILSAFE = 1.16;
-  const JULIA_ZOOM_MIN = 0.54;
-  const JULIA_ZOOM_MAX = 2.8;
-  const juliaAreaScaleCache = new Map();
-  const MANDEL_VIEW_ATTEMPTS = 10;
-  const MANDEL_SAMPLE_GRID = 13;
-  const MANDEL_MAX_ITER = 72;
-  const MANDEL_ESCAPE_TARGET = 0.42;
-  const MANDEL_ESCAPE_MIN = 0.16;
-  const MANDEL_ZOOM_MIN = 0.56;
-  const MANDEL_ZOOM_MAX = 2.9;
-  const MANDEL_ZOOM_FLOOR_STEPS = [0.9, 0.82, 0.74, 0.66, 0.58, 0.52, 0.46, 0.4];
-  const FRACTALOID_CENTERING_GRID = 15;
-  const FRACTALOID_CENTERING_MAX_ITER = 84;
-  const FRACTALOID_CENTERING_PASSES = 2;
 
   const FRACTALOID_SIZES = { 4: 74, 3: 44, 2: 26, 1: 14 }; // size key -> radius
   const FRACTALOID_SCORE = { 4: 10, 3: 20, 2: 50, 1: 100 };
@@ -439,6 +374,82 @@
   const FRACTAL_DIVE_ZOOM_STEP_OUT = 1.14;
   const FRACTAL_DIVE_MIN_ZOOM = 1e-9;
   const FRACTAL_DIVE_MAX_ZOOM = 12.0;
+  fractaloidRuntimeSystem = (window.FrackingFractaloidRuntime && typeof window.FrackingFractaloidRuntime.create === 'function')
+    ? window.FrackingFractaloidRuntime.create({
+        diveZoomStepIn: FRACTAL_DIVE_ZOOM_STEP_IN,
+        diveZoomStepOut: FRACTAL_DIVE_ZOOM_STEP_OUT,
+        diveMinZoom: FRACTAL_DIVE_MIN_ZOOM,
+        diveMaxZoom: FRACTAL_DIVE_MAX_ZOOM
+      })
+    : {
+        hasDive: () => false,
+        clearDive: () => {},
+        clampDiveZoom: (v) => v,
+        updateFractaloid: () => {},
+        drawFractaloidPerimeter: () => {},
+        drawFractaloids: () => {},
+        enterDive: () => false,
+        maybeEnterDive: () => false,
+        nudgeDive: () => false,
+        wheelDive: () => false,
+        updateDive: () => {},
+        drawDiveOverlay: () => {},
+        consumeDiveTarget: () => null
+      };
+  fractaloidCombatSystem = (window.FrackingFractaloidCombat && typeof window.FrackingFractaloidCombat.create === 'function')
+    ? window.FrackingFractaloidCombat.create({
+        scoreBySize: FRACTALOID_SCORE
+      })
+    : {
+        splitFractaloid: (a, hitPoint = null, grantScore = true, ctx = {}) => {
+          const spawnShockwave = typeof ctx.spawnShockwave === 'function' ? ctx.spawnShockwave : () => {};
+          const explode = typeof ctx.explode === 'function' ? ctx.explode : () => {};
+          const makeFractaloid = typeof ctx.makeFractaloid === 'function' ? ctx.makeFractaloid : () => null;
+          const awardFractaloidScore = typeof ctx.awardFractaloidScore === 'function' ? ctx.awardFractaloidScore : () => 0;
+          const fractaloids = Array.isArray(ctx.fractaloids) ? ctx.fractaloids : [];
+          const wave = ctx.wave || 1;
+          const sfxSystem = ctx.sfx || { bangLarge: () => {}, bangMedium: () => {}, bangSmall: () => {} };
+          spawnShockwave(a.x, a.y, a.r, a.fseed || 0);
+          if (grantScore) awardFractaloidScore(FRACTALOID_SCORE[a.sizeKey]);
+          if (a.sizeKey === 4) {
+            sfxSystem.bangLarge();
+            explode(a.x, a.y, 30, 1.9);
+            spawnShockwave(a.x, a.y, a.r * 1.2, a.fseed || 0);
+            for (let i = 0; i < 3; i++) fractaloids.push(makeFractaloid(a.x, a.y, 3, wave * 6.2, a, hitPoint));
+            for (let i = 0; i < 2; i++) fractaloids.push(makeFractaloid(a.x, a.y, 2, wave * 6.8, a, hitPoint));
+          } else if (a.sizeKey === 3) {
+            sfxSystem.bangLarge();
+            explode(a.x, a.y, 14, 1.0);
+            fractaloids.push(makeFractaloid(a.x, a.y, 2, wave * 4, a, hitPoint));
+            fractaloids.push(makeFractaloid(a.x, a.y, 2, wave * 4, a, hitPoint));
+          } else if (a.sizeKey === 2) {
+            sfxSystem.bangMedium();
+            explode(a.x, a.y, 10, 0.8);
+            fractaloids.push(makeFractaloid(a.x, a.y, 1, wave * 4, a, hitPoint));
+            fractaloids.push(makeFractaloid(a.x, a.y, 1, wave * 4, a, hitPoint));
+          } else {
+            sfxSystem.bangSmall();
+            explode(a.x, a.y, 8, 0.6);
+          }
+        },
+        damageFractaloid: (a, hitPoint, grantScore, ctx = {}) => {
+          const spawnShockwave = typeof ctx.spawnShockwave === 'function' ? ctx.spawnShockwave : () => {};
+          const explode = typeof ctx.explode === 'function' ? ctx.explode : () => {};
+          const addRawScore = typeof ctx.addRawScore === 'function' ? ctx.addRawScore : () => {};
+          const fractFn = typeof ctx.fract === 'function' ? ctx.fract : (v) => v - Math.floor(v);
+          if (a.hp > 1) {
+            a.hp -= 1;
+            a.fseed = fractFn(a.fseed + 0.14 + Math.random() * 0.2);
+            a.age = Math.min(a.lifeSpan, a.age + a.lifeSpan * 0.08);
+            spawnShockwave(a.x, a.y, a.r * 0.66, a.fseed || 0);
+            explode(a.x, a.y, 8, 0.45);
+            if (grantScore) addRawScore(Math.max(8, Math.floor((FRACTALOID_SCORE[a.sizeKey] || 40) * 0.12)));
+            return false;
+          }
+          fractaloidCombatSystem.splitFractaloid(a, hitPoint, grantScore, ctx);
+          return true;
+        }
+      };
   const WAVE_GENOMES = [
     { name: 'Filament', focusX: -0.7445, focusY: 0.1318, seedBias: 0.06, spread: 1.0, zoomBase: 1.62 },
     { name: 'Seahorse', focusX: -0.748, focusY: 0.104, seedBias: 0.24, spread: 0.9, zoomBase: 1.72 },
@@ -479,333 +490,24 @@
   function waveNoise(w, salt) { return fract(Math.sin(w * 127.1 + salt * 311.7) * 43758.5453123); }
   function waveRange(w, salt, min, max) { return min + (max - min) * waveNoise(w, salt); }
 
-  function cPowReal(re, im, power) {
-    const r = Math.hypot(re, im);
-    if (r < 1e-9) return { re: 0, im: 0 };
-    const theta = Math.atan2(im, re);
-    const rp = Math.pow(r, power);
-    const pt = theta * power;
-    return { re: rp * Math.cos(pt), im: rp * Math.sin(pt) };
-  }
-
-  function cDiv(aRe, aIm, bRe, bIm) {
-    const denom = bRe * bRe + bIm * bIm;
-    if (denom < 1e-9) return { re: 1e6, im: 1e6 };
-    return {
-      re: (aRe * bRe + aIm * bIm) / denom,
-      im: (aIm * bRe - aRe * bIm) / denom
-    };
-  }
-
-  function iterateFractaloidOrbit(mode, cx, cy, jx, jy, maxIter = FRACTALOID_CENTERING_MAX_ITER) {
-    const tauPower = Math.PI * 2;
-    const isJulia = isJuliaMode(mode);
-    const bailout = mode === FRACTALOID_CLASS_MODES.magnet ? 10 : 4;
-    const bailout2 = bailout * bailout;
-    const cRe = isJulia ? jx : cx;
-    const cIm = isJulia ? jy : cy;
-    let zRe = isJulia ? cx : 0;
-    let zIm = isJulia ? cy : 0;
-
-    for (let i = 0; i < maxIter; i++) {
-      let nx;
-      let ny;
-      if (mode === FRACTALOID_CLASS_MODES.tau) {
-        const zp = cPowReal(zRe, zIm, tauPower);
-        nx = zp.re + cRe;
-        ny = zp.im + cIm;
-      } else if (mode === FRACTALOID_CLASS_MODES.magnet) {
-        const z2x = zRe * zRe - zIm * zIm;
-        const z2y = 2 * zRe * zIm;
-        const numRe = z2x + cRe - 1;
-        const numIm = z2y + cIm;
-        const denRe = 2 * zRe + cRe - 2;
-        const denIm = 2 * zIm + cIm;
-        const q = cDiv(numRe, numIm, denRe, denIm);
-        nx = q.re * q.re - q.im * q.im;
-        ny = 2 * q.re * q.im;
-      } else if (mode === FRACTALOID_CLASS_MODES.buffalo) {
-        nx = Math.abs(zRe * zRe - zIm * zIm) + cRe;
-        ny = Math.abs(2 * zRe * zIm) + cIm;
-      } else if (mode === FRACTALOID_CLASS_MODES.tricorn) {
-        nx = zRe * zRe - zIm * zIm + cRe;
-        ny = -2 * zRe * zIm + cIm;
-      } else {
-        nx = zRe * zRe - zIm * zIm + cRe;
-        ny = 2 * zRe * zIm + cIm;
-      }
-      zRe = nx;
-      zIm = ny;
-      if (zRe * zRe + zIm * zIm > bailout2) return i;
-    }
-
-    return maxIter;
-  }
-
-  function estimateFractaloidCentroid(mode, jx, jy, fx, fy, fzoom, sampleGrid = FRACTALOID_CENTERING_GRID, maxIter = FRACTALOID_CENTERING_MAX_ITER) {
-    let sumX = 0;
-    let sumY = 0;
-    let sumW = 0;
-    let samples = 0;
-    const juliaMode = isJuliaMode(mode);
-
-    for (let gy = 0; gy < sampleGrid; gy++) {
-      const y = ((gy + 0.5) / sampleGrid) * 2 - 1;
-      for (let gx = 0; gx < sampleGrid; gx++) {
-        const x = ((gx + 0.5) / sampleGrid) * 2 - 1;
-        if (Math.hypot(x, y) > 1.12) continue;
-
-        const cx = fx + x * fzoom;
-        const cy = fy + y * fzoom;
-        const iBreak = iterateFractaloidOrbit(mode, cx, cy, jx, jy, maxIter);
-        const iterRatio = iBreak / maxIter;
-        const interior = iBreak >= maxIter - 1 ? 1 : 0;
-
-        let weight;
-        if (juliaMode) {
-          const band = smoothstep(0.30, 0.86, iterRatio) * (1 - smoothstep(0.93, 0.999, iterRatio));
-          weight = band + interior * 0.22;
-        } else {
-          const boundary = smoothstep(0.56, 0.95, iterRatio);
-          weight = interior * 0.95 + boundary * 0.85;
-        }
-
-        if (weight > 0.0001) {
-          sumX += x * weight;
-          sumY += y * weight;
-          sumW += weight;
-        }
-        samples++;
-      }
-    }
-
-    if (sumW <= 1e-6 || samples <= 0) {
-      return { cx: 0, cy: 0, confidence: 0 };
-    }
-
-    return {
-      cx: sumX / sumW,
-      cy: sumY / sumW,
-      confidence: clamp(sumW / samples, 0, 1)
-    };
-  }
-
-  function centerFractaloidView(mode, jx, jy, fx, fy, fzoom, passes = FRACTALOID_CENTERING_PASSES) {
-    let tx = fx;
-    let ty = fy;
-    const magnetMode = mode === FRACTALOID_CLASS_MODES.magnet;
-    const passCount = magnetMode ? Math.max(passes + 2, 4) : passes;
-    const driftThreshold = magnetMode ? 0.0035 : 0.01;
-
-    for (let i = 0; i < passCount; i++) {
-      const centroid = estimateFractaloidCentroid(mode, jx, jy, tx, ty, fzoom);
-      const drift = Math.hypot(centroid.cx, centroid.cy);
-      if (drift < driftThreshold) break;
-      const baseStrength = magnetMode ? 0.92 : 0.72;
-      const falloff = magnetMode ? 0.14 : 0.2;
-      const passStrength = Math.max(0.22, baseStrength - i * falloff);
-      tx += centroid.cx * fzoom * passStrength;
-      ty += centroid.cy * fzoom * passStrength;
-    }
-    return { fx: tx, fy: ty };
-  }
-
-  function estimateMandelbrotEscapeFill(mode, fx, fy, fzoom) {
-    let escapeCount = 0;
-    let sampleCount = 0;
-    const grid = MANDEL_SAMPLE_GRID;
-    const maxIter = MANDEL_MAX_ITER;
-    const tauPower = Math.PI * 2;
-
-    for (let gy = 0; gy < grid; gy++) {
-      const y = ((gy + 0.5) / grid) * 2 - 1;
-      for (let gx = 0; gx < grid; gx++) {
-        const x = ((gx + 0.5) / grid) * 2 - 1;
-        const r = Math.hypot(x, y);
-        if (r > 1.15) continue;
-
-        const cx = fx + x * fzoom;
-        const cy = fy + y * fzoom;
-        let zx = 0;
-        let zy = 0;
-        let escaped = 0;
-        for (let i = 0; i < maxIter; i++) {
-          let nx;
-          let ny;
-          if (mode === FRACTALOID_CLASS_MODES.tau) {
-            const zp = cPowReal(zx, zy, tauPower);
-            nx = zp.re + cx;
-            ny = zp.im + cy;
-          } else if (mode === FRACTALOID_CLASS_MODES.magnet) {
-            const z2x = zx * zx - zy * zy;
-            const z2y = 2 * zx * zy;
-            const numRe = z2x + cx - 1;
-            const numIm = z2y + cy;
-            const denRe = 2 * zx + cx - 2;
-            const denIm = 2 * zy + cy;
-            const q = cDiv(numRe, numIm, denRe, denIm);
-            nx = q.re * q.re - q.im * q.im;
-            ny = 2 * q.re * q.im;
-          } else if (mode === FRACTALOID_CLASS_MODES.buffalo) {
-            nx = Math.abs(zx * zx - zy * zy) + cx;
-            ny = Math.abs(2 * zx * zy) + cy;
-          } else if (mode === FRACTALOID_CLASS_MODES.tricorn) {
-            nx = zx * zx - zy * zy + cx;
-            ny = -2 * zx * zy + cy;
-          } else {
-            nx = zx * zx - zy * zy + cx;
-            ny = 2 * zx * zy + cy;
-          }
-          zx = nx;
-          zy = ny;
-          const bailout = mode === FRACTALOID_CLASS_MODES.magnet ? 10 : 4;
-          if (zx * zx + zy * zy > bailout * bailout) {
-            escaped = 1;
-            break;
-          }
-        }
-
-        escapeCount += escaped;
-        sampleCount++;
-      }
-    }
-
-    if (sampleCount === 0) return 0.5;
-    return escapeCount / sampleCount;
-  }
-
-  function tuneMandelbrotView(mode, fx, fy, fzoom, spread, attempts = MANDEL_VIEW_ATTEMPTS, zoomMin = MANDEL_ZOOM_MIN, zoomMax = MANDEL_ZOOM_MAX) {
-    let bestFx = fx;
-    let bestFy = fy;
-    let bestZoom = fzoom;
-    let bestEscape = estimateMandelbrotEscapeFill(mode, fx, fy, fzoom);
-    let bestScore = Math.abs(bestEscape - MANDEL_ESCAPE_TARGET)
-      + Math.max(0, MANDEL_ESCAPE_MIN - bestEscape) * 2.4;
-
-    for (let i = 0; i < attempts; i++) {
-      const jitter = spread * (0.7 + i * 0.15) + fzoom * 0.08;
-      const testFx = fx + rand(-jitter, jitter);
-      const testFy = fy + rand(-jitter, jitter);
-      const testZoom = clamp(fzoom * (0.72 + Math.random() * 0.74), zoomMin, zoomMax);
-      const escape = estimateMandelbrotEscapeFill(mode, testFx, testFy, testZoom);
-      const score = Math.abs(escape - MANDEL_ESCAPE_TARGET)
-        + Math.max(0, MANDEL_ESCAPE_MIN - escape) * 2.4;
-      if (score < bestScore) {
-        bestScore = score;
-        bestFx = testFx;
-        bestFy = testFy;
-        bestZoom = testZoom;
-        bestEscape = escape;
-        if (escape >= MANDEL_ESCAPE_MIN && Math.abs(escape - MANDEL_ESCAPE_TARGET) < 0.06) break;
-      }
-    }
-
-    return { fx: bestFx, fy: bestFy, fzoom: bestZoom, escape: bestEscape };
+  function tuneMandelbrotView(mode, fx, fy, fzoom, spread, attempts = fractaloidViewfitSystem.mandelViewAttempts, zoomMin, zoomMax) {
+    return fractaloidViewfitSystem.tuneMandelbrotView(mode, fx, fy, fzoom, spread, attempts, zoomMin, zoomMax);
   }
 
   function deriveMandelZoomFloorRatio(mode, fx, fy, baseFzoom) {
-    let floor = MANDEL_ZOOM_FLOOR_STEPS[0];
-    for (const ratio of MANDEL_ZOOM_FLOOR_STEPS) {
-      const escape = estimateMandelbrotEscapeFill(mode, fx, fy, baseFzoom * ratio);
-      if (escape >= MANDEL_ESCAPE_MIN) {
-        floor = ratio;
-      } else {
-        break;
-      }
-    }
-    return floor;
+    return fractaloidViewfitSystem.deriveMandelZoomFloorRatio(mode, fx, fy, baseFzoom);
   }
 
-  function estimateJuliaVisualFill(jx, jy, fx, fy, fzoom) {
-    let alphaSum = 0;
-    let sampleCount = 0;
-    const grid = JULIA_AREA_SAMPLE_GRID;
-    const maxIter = JULIA_AREA_MAX_ITER;
-
-    for (let gy = 0; gy < grid; gy++) {
-      const y = ((gy + 0.5) / grid) * 2 - 1;
-      for (let gx = 0; gx < grid; gx++) {
-        const x = ((gx + 0.5) / grid) * 2 - 1;
-        const r = Math.hypot(x, y);
-        if (r > 1.22) continue;
-
-        const sx = fx + x * fzoom;
-        const sy = fy + y * fzoom;
-        let zx = sx;
-        let zy = sy;
-        let iBreak = maxIter;
-        for (let i = 0; i < maxIter; i++) {
-          const x2 = zx * zx - zy * zy + jx;
-          const y2 = 2 * zx * zy + jy;
-          zx = x2;
-          zy = y2;
-          if (zx * zx + zy * zy > 4) {
-            iBreak = i;
-            break;
-          }
-        }
-
-        const iterRatio = iBreak / maxIter;
-        const boundaryBand = smoothstep(0.36, 0.78, iterRatio) * (1 - smoothstep(0.88, 0.997, iterRatio));
-        const interior = iBreak >= (maxIter - 1) ? 1 : 0;
-        const radialFade = smoothstep(1.22, 0.88, r);
-        const filament = 0.65 + 0.35 * Math.sin((sx - sy) * 18 + jx * 2.4 + jy * 3.1);
-        const interiorGate = 0.08 + 0.20 * Math.max(0, Math.min(1, filament));
-        const alpha = Math.max(boundaryBand * 1.35, interior * interiorGate) * radialFade;
-        alphaSum += alpha;
-        sampleCount++;
-      }
-    }
-
-    if (sampleCount === 0) return 0.45;
-    return alphaSum / sampleCount;
-  }
-
-  function tuneJuliaView(jx, jy, fx, fy, fzoom, attempts = JULIA_VIEW_ATTEMPTS) {
-    let bestFx = fx;
-    let bestFy = fy;
-    let bestZoom = fzoom;
-    let bestFill = estimateJuliaVisualFill(jx, jy, fx, fy, fzoom);
-
-    if (bestFill >= JULIA_VISIBLE_FILL_MIN) {
-      return { fx: bestFx, fy: bestFy, fzoom: bestZoom, fill: bestFill };
-    }
-
-    for (let i = 0; i < attempts; i++) {
-      const jitter = fzoom * (0.42 + i * 0.05);
-      const testFx = fx + rand(-jitter, jitter);
-      const testFy = fy + rand(-jitter, jitter);
-      const testZoom = clamp(fzoom * (0.66 + Math.random() * 0.78), JULIA_ZOOM_MIN, JULIA_ZOOM_MAX);
-      const fill = estimateJuliaVisualFill(jx, jy, testFx, testFy, testZoom);
-      if (fill > bestFill) {
-        bestFill = fill;
-        bestFx = testFx;
-        bestFy = testFy;
-        bestZoom = testZoom;
-        if (bestFill >= JULIA_VISIBLE_FILL_MIN) break;
-      }
-    }
-
-    return { fx: bestFx, fy: bestFy, fzoom: bestZoom, fill: bestFill };
+  function tuneJuliaView(jx, jy, fx, fy, fzoom, attempts = fractaloidViewfitSystem.juliaViewAttempts) {
+    return fractaloidViewfitSystem.tuneJuliaView(jx, jy, fx, fy, fzoom, attempts);
   }
 
   function getJuliaAreaScale(jx, jy, fx, fy, fzoom) {
-    const key = Math.round(jx * 220) + ':' + Math.round(jy * 220) + ':' + Math.round(fx * 180) + ':' + Math.round(fy * 180) + ':' + Math.round(fzoom * 110);
-    const cached = juliaAreaScaleCache.get(key);
-    if (cached != null) return cached;
+    return fractaloidViewfitSystem.getJuliaAreaScale(jx, jy, fx, fy, fzoom);
+  }
 
-    const fill = Math.max(0.0001, estimateJuliaVisualFill(jx, jy, fx, fy, fzoom));
-    if (fill < JULIA_VISIBLE_FILL_MIN * 0.6) {
-      juliaAreaScaleCache.set(key, JULIA_SHAPE_SCALE_FAILSAFE);
-      return JULIA_SHAPE_SCALE_FAILSAFE;
-    }
-
-    const clampedFill = Math.max(0.08, fill);
-    const rawScale = Math.sqrt(JULIA_AREA_TARGET_FILL / clampedFill);
-    const blended = 1 + (rawScale - 1) * JULIA_AREA_SCALE_BLEND;
-    const finalScale = clamp(blended, JULIA_AREA_MIN_SCALE, JULIA_AREA_MAX_SCALE);
-    juliaAreaScaleCache.set(key, finalScale);
-    return finalScale;
+  function centerFractaloidView(mode, jx, jy, fx, fy, fzoom) {
+    return fractaloidViewfitSystem.centerFractaloidView(mode, jx, jy, fx, fy, fzoom);
   }
 
   function makeWaveProfile(w) {
@@ -836,48 +538,31 @@
   }
 
   function getFractaloidClassSequence() {
-    const seq = FRACTALOID_CLASS_SEQUENCE.filter((name) => FRACTALOID_CLASSES.includes(name));
-    return seq.length ? seq : ['tau'];
+    return fractaloidClassSystem.getClassSequence();
   }
 
   function getFractaloidClassByMode(mode) {
-    return FRACTALOID_MODE_NAMES[mode] || 'tau';
+    return fractaloidClassSystem.getClassByMode(mode);
   }
 
   function getFractaloidClassSpec(className) {
-    const key = FRACTALOID_CLASS_SPECS[className] ? className : 'tau';
-    return FRACTALOID_CLASS_SPECS[key] || FRACTALOID_CLASS_SPECS.tau;
+    return fractaloidClassSystem.getClassSpec(className);
   }
 
   function isJuliaMode(mode) {
-    return mode === FRACTALOID_CLASS_MODES.julia;
+    return fractaloidClassSystem.isJuliaMode(mode);
   }
 
   function hasCompletedFractaloidCycle(w) {
-    if (!FRACTALOID_MIX_AFTER_CYCLE || FRACTALOID_CLASS !== 'cycle') return false;
-    const seq = getFractaloidClassSequence();
-    if (!seq.length) return false;
-    const required = new Set(FRACTALOID_CLASSES);
-    const seen = new Set();
-    const wavesElapsed = Math.max(0, Math.floor(w) - 1);
-    for (let i = 0; i < wavesElapsed; i++) {
-      seen.add(seq[i % seq.length]);
-    }
-    for (const className of required) {
-      if (!seen.has(className)) return false;
-    }
-    return true;
+    return fractaloidClassSystem.hasCompletedCycle(w);
   }
 
   function isMixedFractaloidWave(w) {
-    return hasCompletedFractaloidCycle(w);
+    return fractaloidClassSystem.isMixedWave(w);
   }
 
   function resolveFractaloidClassForWave(w) {
-    if (FRACTALOID_CLASSES.includes(FRACTALOID_CLASS)) return FRACTALOID_CLASS;
-    if (isMixedFractaloidWave(w)) return 'mixed';
-    const seq = getFractaloidClassSequence();
-    return seq[(Math.max(1, w) - 1) % seq.length];
+    return fractaloidClassSystem.resolveClassForWave(w);
   }
 
   function setWaveFractaloidClass(w) {
@@ -899,17 +584,11 @@
   }
 
   function fractaloidClassLabel(className) {
-    if (className === 'mixed') return 'MIXED';
-    const spec = getFractaloidClassSpec(className);
-    return spec.label || 'FRACTAL';
+    return fractaloidClassSystem.classLabel(className);
   }
 
   function pickFractaloidClassForWaveSpawn(w) {
-    if (!isMixedFractaloidWave(w)) return resolveFractaloidClassForWave(w);
-    const seq = getFractaloidClassSequence();
-    const anchorClass = seq[(Math.max(1, w) - 1) % seq.length];
-    if (Math.random() < 0.45) return anchorClass;
-    return FRACTALOID_CLASSES[Math.floor(Math.random() * FRACTALOID_CLASSES.length)];
+    return fractaloidClassSystem.pickClassForWaveSpawn(w);
   }
 
   function pickJuliaConstant(profile, sizeKey, seedBias = 0) {
@@ -1093,12 +772,13 @@
 
   function updateShip(s, dt) {
     if (!s.alive) return;
+    const intents = inputFeelSystem.getIntents();
     if (s.invuln > 0) s.invuln -= dt;
 
     if (keys.left) s.angle -= SHIP_TURN * dt;
     if (keys.right) s.angle += SHIP_TURN * dt;
 
-    s.thrusting = keys.thrust;
+    s.thrusting = intents.thrust;
     if (s.thrusting) {
       s.vx += Math.cos(s.angle) * SHIP_THRUST * dt;
       s.vy += Math.sin(s.angle) * SHIP_THRUST * dt;
@@ -1121,15 +801,15 @@
     wrap(s);
 
     s.fireTimer -= dt;
-    if (!keys.fire && s.fireTimer <= FIRE_COOLDOWN_BASE) {
+    if (!intents.fire && s.fireTimer <= FIRE_COOLDOWN_BASE) {
       s.shotPhase = 0;
     }
 
-    if (keys.fire && s.fireTimer <= 0 && bullets.length < MAX_BULLETS) {
+    if (intents.fire && s.fireTimer <= 0 && bullets.length < MAX_BULLETS) {
       fireBullet(s);
       s.fireTimer = nextFireCooldown(s);
     }
-    if (inputSystem.consumeHyperPressed()) {
+    if (inputFeelSystem.consumeHyperBuffered()) {
       hyperspace(s);
     }
   }
@@ -1163,6 +843,7 @@
   function killShip() {
     if (!ship.alive || ship.invuln > 0) return;
     ship.alive = false;
+    deathLifeSpent = false;
     funPack.resetChain();
     explode(ship.x, ship.y, 24, 1.5);
     sfx.death();
@@ -1213,7 +894,7 @@
         fy,
         fzoom,
         spread,
-        MANDEL_VIEW_ATTEMPTS,
+        fractaloidViewfitSystem.mandelViewAttempts,
         classSpec.zoomMin,
         classSpec.zoomMax
       );
@@ -1288,7 +969,7 @@
     );
     let mZoomFloorRatio = parent.mZoomFloorRatio != null ? parent.mZoomFloorRatio : null;
     if (isJulia) {
-      const tuned = tuneJuliaView(julia.jx, julia.jy, fx, fy, fzoom, JULIA_VIEW_ATTEMPTS + 4);
+      const tuned = tuneJuliaView(julia.jx, julia.jy, fx, fy, fzoom, fractaloidViewfitSystem.juliaViewAttempts + 4);
       fx = tuned.fx;
       fy = tuned.fy;
       fzoom = tuned.fzoom;
@@ -1300,7 +981,7 @@
         fy,
         fzoom,
         parentSpan * 0.24,
-        MANDEL_VIEW_ATTEMPTS + 3,
+        fractaloidViewfitSystem.mandelViewAttempts + 3,
         classSpec.zoomMin,
         classSpec.zoomMax
       );
@@ -1455,148 +1136,107 @@
   }
 
   function drawFractaloid(a) {
-    if (!shouldDrawFractaloidPerimeter(a)) return;
-    ctx.save();
-    ctx.translate(a.x, a.y);
-    ctx.rotate(a.angle);
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.lineJoin = 'round';
-    const scale = a.baseR ? a.r / a.baseR : 1;
-    ctx.scale(scale, scale);
-    ctx.beginPath();
-    for (let i = 0; i < a.verts.length; i++) {
-      const v = a.verts[i];
-      const px = Math.cos(v.a) * v.d;
-      const py = Math.sin(v.a) * v.d;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
+    if (!fractaloidRuntimeSystem) return;
+    fractaloidRuntimeSystem.drawFractaloidPerimeter(ctx, a, shouldDrawFractaloidPerimeter(a));
   }
 
   function drawFractaloids(timeSec, warpBullets = []) {
-    const perimeterOn = FRACTALOID_PERIMETER_MODE === 'polygon';
-    if (fractalRenderer) {
-      fractalRenderer.render(fractaloids, timeSec, DPR, warpBullets, {
-        perimeterOn,
-        chromaTweak: FRACTALOID_CHROMA_TWEAK,
-        neonTweak: FRACTALOID_NEON_TWEAK
-      });
-      if (perimeterOn) {
-        for (const a of fractaloids) drawFractaloid(a);
-      }
-      for (const a of fractaloids) fractaloidEffects.drawSpawnTelegraph(a, timeSec);
-      return;
-    }
-    for (const a of fractaloids) drawFractaloid(a);
-    for (const a of fractaloids) fractaloidEffects.drawSpawnTelegraph(a, timeSec);
+    if (!fractaloidRuntimeSystem) return;
+    fractaloidRuntimeSystem.drawFractaloids({
+      ctx,
+      fractaloids,
+      timeSec,
+      warpBullets,
+      dpr: DPR,
+      fractalRenderer,
+      fractaloidEffects,
+      perimeterMode: FRACTALOID_PERIMETER_MODE,
+      chromaTweak: FRACTALOID_CHROMA_TWEAK,
+      neonTweak: FRACTALOID_NEON_TWEAK,
+      drawPerimeter: (a) => drawFractaloid(a)
+    });
   }
 
   function updateFractaloid(a, dt) {
-    a.x += a.vx * dt;
-    a.y += a.vy * dt;
-    a.angle += a.spin * dt;
-    a.age += dt;
-    const lifeT = a.age / Math.max(0.0001, a.lifeSpan);
-    const growthSpan = Math.max(0.0001, a.growthMax - a.growthStart);
-    const scale = a.growthStart + growthSpan * lifeT;
-    a.r = a.baseR * scale;
-    const zoomScale = Math.max(scale, 0.0001);
-    if (isJuliaMode(a.mode)) {
-      // Julia keeps drilling inward as it grows.
-      a.fzoom = a.baseFzoom / zoomScale;
-    } else {
-      // Non-Julia co-zooms outward with world growth so the original segment remains contained.
-      a.fzoom = a.baseFzoom * zoomScale;
-    }
-    const hpT = a.maxHp > 1 ? (1 - a.hp / a.maxHp) : 0;
-    const growthForCycle = Math.min(1, lifeT);
-    const cycleBoost = a.isBoss ? (1.4 + hpT * 2.8 + growthForCycle * 1.7) : 1;
-    a.fseed = fract(a.fseed + dt * a.seedCycleRate * cycleBoost);
-    a.spawnTelegraphAge += dt;
-    wrap(a);
+    if (!fractaloidRuntimeSystem) return;
+    fractaloidRuntimeSystem.updateFractaloid(a, dt, { wrap, isJuliaMode, fract });
   }
 
   function clampDiveZoom(v) {
-    return clamp(v, FRACTAL_DIVE_MIN_ZOOM, FRACTAL_DIVE_MAX_ZOOM);
+    return fractaloidRuntimeSystem ? fractaloidRuntimeSystem.clampDiveZoom(v) : v;
   }
 
-  function enterFractalDive(target, hitPoint = null) {
+  function randomizeFractalDiveTarget(target) {
     if (!target) return;
-    state = 'fractaldive';
-    const baseDisplayR = Math.max(target.r, target.baseR * 2.2);
-    const maxDisplayR = Math.min(Math.min(W, H) * 0.43, target.baseR * 4.8);
-    fractalDive = {
-      target,
+    const randomClass = FRACTALOID_CLASSES[Math.floor(Math.random() * FRACTALOID_CLASSES.length)] || 'tau';
+    const seeded = makeFractalSeed(Math.max(1, target.sizeKey || 1), !!target.isBoss, randomClass);
+    target.className = seeded.className || randomClass;
+    target.mode = seeded.mode;
+    target.paletteMode = seeded.paletteMode != null ? seeded.paletteMode : FRACTALOID_PALETTE_MODES.cosmic;
+    target.fx = seeded.fx;
+    target.fy = seeded.fy;
+    target.baseFzoom = seeded.fzoom;
+    target.fzoom = isJuliaMode(seeded.mode) ? seeded.fzoom * 1.08 : seeded.fzoom;
+    target.fseed = seeded.fseed;
+    target.frot = seeded.frot;
+    target.jx = seeded.jx;
+    target.jy = seeded.jy;
+    target.mZoomFloorRatio = seeded.mZoomFloorRatio != null ? seeded.mZoomFloorRatio : null;
+    target.spawnTelegraphHue = fractaloidEffects.modeTelegraphHue(seeded.mode);
+  }
+
+  function enterFractalDive(target, hitPoint = null, opts = null) {
+    if (!target || !fractaloidRuntimeSystem) return;
+    const options = opts || {};
+    const entered = fractaloidRuntimeSystem.enterDive(target, {
       hitPoint,
-      fx0: target.fx,
-      fy0: target.fy,
-      zoom: clampDiveZoom(target.fzoom * 0.92),
-      panX: 0,
-      panY: 0,
-      displayR: Math.max(baseDisplayR, maxDisplayR),
-      age: 0
-    };
-    target.vx = 0;
-    target.vy = 0;
-    target.spin = 0;
+      width: W,
+      height: H,
+      randomizeClass: !!options.randomizeClass,
+      randomizeClassFn: randomizeFractalDiveTarget
+    });
+    if (entered) state = 'fractaldive';
   }
 
   function maybeEnterFractalDive(target, hitPoint = null) {
-    if (!target) return false;
-    if (state !== 'playing') return false;
-    if (!keys.inspectMod || !keys.fire) return false;
-    if (wave < FRACTAL_DIVE_MIN_WAVE) return false;
-    if (fractaloids.length !== 1 || fractaloids[0] !== target) return false;
-    if (target.hp > 1 || target.sizeKey !== 1) return false;
-    enterFractalDive(target, hitPoint);
-    return true;
+    if (!fractaloidRuntimeSystem) return false;
+    const entered = fractaloidRuntimeSystem.maybeEnterDive({
+      target,
+      hitPoint,
+      state,
+      wave,
+      keys,
+      fractaloids,
+      minWave: FRACTAL_DIVE_MIN_WAVE,
+      autoDiveWaveInterval: FRACTAL_DIVE_AUTO_WAVE_INTERVAL,
+      randomizeClassFn: randomizeFractalDiveTarget,
+      width: W,
+      height: H
+    });
+    if (entered) state = 'fractaldive';
+    return entered;
   }
 
   function updateFractalDive(dt) {
-    if (!fractalDive || !fractalDive.target) return;
-    const d = fractalDive;
-    const a = d.target;
-    d.age += dt;
-    const centerEase = Math.min(1, dt * 5.5);
-    a.x += (W * 0.5 - a.x) * centerEase;
-    a.y += (H * 0.5 - a.y) * centerEase;
-    a.angle += dt * 0.08;
-    a.r += (d.displayR - a.r) * Math.min(1, dt * 3.5);
-    if (d.age < 1.2) {
-      d.zoom = clampDiveZoom(d.zoom * Math.pow(0.992, dt * 60));
-    }
-    a.fzoom = clampDiveZoom(d.zoom);
-    a.fx = d.fx0 + d.panX;
-    a.fy = d.fy0 + d.panY;
-    a.spawnTelegraphAge = a.spawnTelegraphLife;
+    if (!fractaloidRuntimeSystem) return;
+    fractaloidRuntimeSystem.updateDive(dt, W, H);
   }
 
   function drawFractalDiveOverlay() {
-    ctx.save();
-    ctx.fillStyle = 'rgba(8, 14, 28, 0.72)';
-    ctx.fillRect(14, H - 108, Math.min(720, W - 28), 92);
-    ctx.strokeStyle = 'rgba(142, 190, 255, 0.55)';
-    ctx.strokeRect(14.5, H - 107.5, Math.min(720, W - 29), 91);
-    ctx.fillStyle = '#d7e9ff';
-    ctx.font = '16px "VT323", monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText('Fractal Dive: arrows pan • Q/E zoom • wheel zoom • ESC return', 24, H - 98);
-    ctx.fillStyle = '#8ebdff';
-    ctx.fillText('Trigger: Alt/Ctrl + Fire on final fractaloid kill', 24, H - 74);
-    ctx.restore();
+    if (!fractaloidRuntimeSystem) return;
+    fractaloidRuntimeSystem.drawDiveOverlay(ctx, W, H, FRACTAL_DIVE_AUTO_WAVE_INTERVAL);
   }
 
   function exitFractalDive() {
-    if (!fractalDive || !fractalDive.target) {
-      fractalDive = null;
+    if (!fractaloidRuntimeSystem) {
       state = 'playing';
       return;
     }
-    const a = fractalDive.target;
+    const a = fractaloidRuntimeSystem.consumeDiveTarget();
+    if (!a) {
+      state = 'playing';
+      return;
+    }
     const idx = fractaloids.indexOf(a);
     if (idx >= 0) fractaloids.splice(idx, 1);
     spawnShockwave(a.x, a.y, a.r, a.fseed || 0);
@@ -1604,7 +1244,6 @@
     checkExtraLife();
     sfx.bangSmall();
     explode(a.x, a.y, 10, 0.75);
-    fractalDive = null;
     if (fractaloids.length === 0) {
       state = 'wavebreak';
       stateTimer = 2.0;
@@ -1620,47 +1259,33 @@
   }
 
   function damageFractaloid(a, hitPoint, grantScore) {
-    if (a.hp > 1) {
-      a.hp -= 1;
-      a.fseed = fract(a.fseed + 0.14 + Math.random() * 0.2);
-      a.age = Math.min(a.lifeSpan, a.age + a.lifeSpan * 0.08);
-      spawnShockwave(a.x, a.y, a.r * 0.66, a.fseed || 0);
-      explode(a.x, a.y, 8, 0.45);
-      if (grantScore) score += Math.max(8, Math.floor((FRACTALOID_SCORE[a.sizeKey] || 40) * 0.12));
-      return false;
-    }
-
-    splitFractaloid(a, hitPoint, grantScore);
-    return true;
+    if (!fractaloidCombatSystem) return false;
+    return fractaloidCombatSystem.damageFractaloid(a, hitPoint, grantScore, {
+      wave,
+      fractaloids,
+      makeFractaloid,
+      spawnShockwave,
+      explode,
+      sfx,
+      fract,
+      awardFractaloidScore,
+      addRawScore: (points) => { score += points; }
+    });
   }
 
   function splitFractaloid(a, hitPoint = null, grantScore = true) {
-    spawnShockwave(a.x, a.y, a.r, a.fseed || 0);
-    if (grantScore) awardFractaloidScore(FRACTALOID_SCORE[a.sizeKey]);
-    if (a.sizeKey === 4) {
-      sfx.bangLarge();
-      explode(a.x, a.y, 30, 1.9);
-      spawnShockwave(a.x, a.y, a.r * 1.2, a.fseed || 0);
-      for (let i = 0; i < 3; i++) {
-        fractaloids.push(makeFractaloid(a.x, a.y, 3, wave * 6.2, a, hitPoint));
-      }
-      for (let i = 0; i < 2; i++) {
-        fractaloids.push(makeFractaloid(a.x, a.y, 2, wave * 6.8, a, hitPoint));
-      }
-    } else if (a.sizeKey === 3) {
-      sfx.bangLarge();
-      explode(a.x, a.y, 14, 1.0);
-      fractaloids.push(makeFractaloid(a.x, a.y, 2, wave * 4, a, hitPoint));
-      fractaloids.push(makeFractaloid(a.x, a.y, 2, wave * 4, a, hitPoint));
-    } else if (a.sizeKey === 2) {
-      sfx.bangMedium();
-      explode(a.x, a.y, 10, 0.8);
-      fractaloids.push(makeFractaloid(a.x, a.y, 1, wave * 4, a, hitPoint));
-      fractaloids.push(makeFractaloid(a.x, a.y, 1, wave * 4, a, hitPoint));
-    } else {
-      sfx.bangSmall();
-      explode(a.x, a.y, 8, 0.6);
-    }
+    if (!fractaloidCombatSystem) return;
+    fractaloidCombatSystem.splitFractaloid(a, hitPoint, grantScore, {
+      wave,
+      fractaloids,
+      makeFractaloid,
+      spawnShockwave,
+      explode,
+      sfx,
+      fract,
+      awardFractaloidScore,
+      addRawScore: (points) => { score += points; }
+    });
   }
 
   // ============================================================
@@ -2050,9 +1675,12 @@
     fractaloids = [];
     particles = [];
     shockwaves = [];
-    fractalDive = null;
+    if (fractaloidRuntimeSystem) fractaloidRuntimeSystem.clearDive();
+    deathLifeSpent = false;
+    inputFeelSystem.reset();
     saucer = null;
     saucerBullets = [];
+    activeThreatCues = [];
     saucerTimer = rand(15, 25);
     funPack.resetRun();
     wavePace = { spawnMul: 1, speedMul: 1, saucerCadenceMul: 1 };
@@ -2068,7 +1696,10 @@
 
   function endGame() {
     state = 'gameover';
-    fractalDive = null;
+    if (fractaloidRuntimeSystem) fractaloidRuntimeSystem.clearDive();
+    deathLifeSpent = false;
+    inputFeelSystem.reset();
+    activeThreatCues = [];
     document.body.classList.remove('playing');
     document.getElementById('final-score').textContent = 'SCORE: ' + score.toString().padStart(6, '0');
     document.getElementById('gameover-screen').classList.remove('hidden');
@@ -2083,6 +1714,15 @@
       if (dist2(center, a) < (a.r + center.r) * (a.r + center.r)) { clear = false; break; }
     }
     if (saucer && dist2(center, saucer) < (saucer.r + center.r) * (saucer.r + center.r)) clear = false;
+    if (clear) {
+      for (const b of saucerBullets) {
+        const br = b.r || 2;
+        if (dist2(center, b) < (center.r + br) * (center.r + br)) {
+          clear = false;
+          break;
+        }
+      }
+    }
     if (clear) {
       ship = makeShip();
       state = 'playing';
@@ -2138,6 +1778,7 @@
     lastTime = now;
     totalTime += dt;
     funPack.tick(dt);
+    inputFeelSystem.tick(dt, { active: state === 'playing' && !!ship && ship.alive });
 
     // clear
     ctx.fillStyle = '#000';
@@ -2146,6 +1787,7 @@
     drawStars(totalTime);
 
     if (state === 'fractaldive') {
+      activeThreatCues = [];
       updateFractalDive(dt);
       drawFractaloids(totalTime, []);
       drawFractalDiveOverlay();
@@ -2190,8 +1832,30 @@
 
       if (state === 'playing') checkCollisions();
 
+      if (state === 'playing' && ship && ship.alive && ship.invuln <= 0) {
+        activeThreatCues = threatCueSystem.compute({
+          ship,
+          fractaloids,
+          saucerBullets,
+          width: W,
+          height: H,
+          maxThreats: 2
+        });
+      } else {
+        activeThreatCues = [];
+      }
+
       // draw
       drawFractaloids(totalTime, saucerBullets);
+      if (state === 'playing' && ship && ship.alive) {
+        threatCueSystem.draw({
+          ship,
+          threats: activeThreatCues,
+          width: W,
+          height: H,
+          timeSec: totalTime
+        });
+      }
       drawShockwaves();
       drawSaucer();
       if (state === 'playing') drawShip(ship);
@@ -2231,14 +1895,21 @@
       if (state === 'dying') {
         stateTimer -= dt;
         if (stateTimer <= 0) {
-          lives--;
-          if (lives <= 0) {
-            endGame();
-          } else {
-            funPack.triggerReliefForLives(lives);
-            // wait for clear spawn area
+          if (!deathLifeSpent) {
+            lives--;
+            deathLifeSpent = true;
+            if (lives <= 0) {
+              endGame();
+            }
+            else {
+              funPack.triggerReliefForLives(lives);
+            }
+          }
+          if (state === 'dying') {
+            // wait for clear spawn area; do not spend extra lives while waiting
             respawnShip();
             if (state === 'dying') stateTimer = 0.2; // try again shortly
+            else deathLifeSpent = false;
           }
         }
       }

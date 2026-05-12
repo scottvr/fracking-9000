@@ -1,0 +1,254 @@
+(() => {
+  'use strict';
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function create(options = {}) {
+    const diveZoomStepIn = options.diveZoomStepIn != null ? options.diveZoomStepIn : 0.88;
+    const diveZoomStepOut = options.diveZoomStepOut != null ? options.diveZoomStepOut : 1.14;
+    const diveMinZoom = options.diveMinZoom != null ? options.diveMinZoom : 1e-9;
+    const diveMaxZoom = options.diveMaxZoom != null ? options.diveMaxZoom : 12.0;
+
+    let dive = null;
+
+    function clampDiveZoom(v) {
+      return clamp(v, diveMinZoom, diveMaxZoom);
+    }
+
+    function clearDive() {
+      dive = null;
+    }
+
+    function hasDive() {
+      return !!(dive && dive.target);
+    }
+
+    function updateFractaloid(a, dt, helpers = {}) {
+      const wrap = typeof helpers.wrap === 'function' ? helpers.wrap : () => {};
+      const isJuliaMode = typeof helpers.isJuliaMode === 'function' ? helpers.isJuliaMode : () => false;
+      const fract = typeof helpers.fract === 'function' ? helpers.fract : (v) => v - Math.floor(v);
+
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      a.angle += a.spin * dt;
+      a.age += dt;
+      const lifeT = a.age / Math.max(0.0001, a.lifeSpan);
+      const growthSpan = Math.max(0.0001, a.growthMax - a.growthStart);
+      const scale = a.growthStart + growthSpan * lifeT;
+      a.r = a.baseR * scale;
+      const zoomScale = Math.max(scale, 0.0001);
+      if (isJuliaMode(a.mode)) {
+        a.fzoom = a.baseFzoom / zoomScale;
+      } else {
+        a.fzoom = a.baseFzoom * zoomScale;
+      }
+      const hpT = a.maxHp > 1 ? (1 - a.hp / a.maxHp) : 0;
+      const growthForCycle = Math.min(1, lifeT);
+      const cycleBoost = a.isBoss ? (1.4 + hpT * 2.8 + growthForCycle * 1.7) : 1;
+      a.fseed = fract(a.fseed + dt * a.seedCycleRate * cycleBoost);
+      a.spawnTelegraphAge += dt;
+      wrap(a);
+    }
+
+    function drawFractaloidPerimeter(ctx, a, shouldDraw = true) {
+      if (!ctx || !a || !shouldDraw) return;
+      ctx.save();
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.angle);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = 'round';
+      const scale = a.baseR ? a.r / a.baseR : 1;
+      ctx.scale(scale, scale);
+      ctx.beginPath();
+      for (let i = 0; i < a.verts.length; i++) {
+        const v = a.verts[i];
+        const px = Math.cos(v.a) * v.d;
+        const py = Math.sin(v.a) * v.d;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawFractaloids(args = {}) {
+      const ctx = args.ctx;
+      const fractaloids = Array.isArray(args.fractaloids) ? args.fractaloids : [];
+      const timeSec = args.timeSec || 0;
+      const warpBullets = Array.isArray(args.warpBullets) ? args.warpBullets : [];
+      const dpr = args.dpr || 1;
+      const fractalRenderer = args.fractalRenderer || null;
+      const fractaloidEffects = args.fractaloidEffects || { drawSpawnTelegraph: () => {} };
+      const perimeterMode = args.perimeterMode || 'none';
+      const chromaTweak = args.chromaTweak != null ? args.chromaTweak : 1;
+      const neonTweak = args.neonTweak != null ? args.neonTweak : 0;
+      const drawPerimeter = typeof args.drawPerimeter === 'function'
+        ? args.drawPerimeter
+        : (a) => drawFractaloidPerimeter(ctx, a, true);
+
+      const perimeterOn = perimeterMode === 'polygon';
+      if (fractalRenderer) {
+        fractalRenderer.render(fractaloids, timeSec, dpr, warpBullets, {
+          perimeterOn,
+          chromaTweak,
+          neonTweak
+        });
+        if (perimeterOn) {
+          for (const a of fractaloids) drawPerimeter(a);
+        }
+        for (const a of fractaloids) fractaloidEffects.drawSpawnTelegraph(a, timeSec);
+        return;
+      }
+
+      for (const a of fractaloids) drawPerimeter(a);
+      for (const a of fractaloids) fractaloidEffects.drawSpawnTelegraph(a, timeSec);
+    }
+
+    function randomizeDiveTarget(target, fn) {
+      if (!target || typeof fn !== 'function') return;
+      fn(target);
+    }
+
+    function enterDive(target, opts = {}) {
+      if (!target) return false;
+      if (opts.randomizeClass) randomizeDiveTarget(target, opts.randomizeClassFn);
+      const width = opts.width || 0;
+      const height = opts.height || 0;
+      const baseDisplayR = Math.max(target.r, target.baseR * 2.2);
+      const maxDisplayR = Math.min(Math.min(width, height) * 0.43, target.baseR * 4.8);
+      dive = {
+        target,
+        hitPoint: opts.hitPoint || null,
+        fx0: target.fx,
+        fy0: target.fy,
+        zoom: clampDiveZoom(target.fzoom * 0.92),
+        panX: 0,
+        panY: 0,
+        displayR: Math.max(baseDisplayR, maxDisplayR),
+        age: 0
+      };
+      target.vx = 0;
+      target.vy = 0;
+      target.spin = 0;
+      return true;
+    }
+
+    function maybeEnterDive(opts = {}) {
+      const target = opts.target;
+      if (!target) return false;
+      if (opts.state !== 'playing') return false;
+      const fractaloids = Array.isArray(opts.fractaloids) ? opts.fractaloids : [];
+      if (fractaloids.length !== 1 || fractaloids[0] !== target) return false;
+      if (target.hp > 1 || target.sizeKey !== 1) return false;
+
+      const keys = opts.keys || {};
+      const minWave = opts.minWave != null ? opts.minWave : 1;
+      const autoDiveWaveInterval = opts.autoDiveWaveInterval != null ? opts.autoDiveWaveInterval : 1;
+      const wave = opts.wave || 1;
+      const manualTrigger = wave >= minWave && keys.inspectMod && keys.fire;
+      const autoTrigger = wave >= autoDiveWaveInterval && (wave % autoDiveWaveInterval === 0);
+      if (!manualTrigger && !autoTrigger) return false;
+
+      return enterDive(target, {
+        hitPoint: opts.hitPoint || null,
+        width: opts.width || 0,
+        height: opts.height || 0,
+        randomizeClass: autoTrigger && !manualTrigger,
+        randomizeClassFn: opts.randomizeClassFn
+      });
+    }
+
+    function nudgeDive(code, shiftKey = false, onExit = null) {
+      if (!hasDive()) return false;
+      const panStep = Math.max(dive.zoom * (shiftKey ? 0.38 : 0.16), 1e-7);
+      if (code === 'ArrowLeft' || code === 'KeyA') dive.panX -= panStep;
+      else if (code === 'ArrowRight' || code === 'KeyD') dive.panX += panStep;
+      else if (code === 'ArrowUp' || code === 'KeyW') dive.panY -= panStep;
+      else if (code === 'ArrowDown' || code === 'KeyS') dive.panY += panStep;
+      else if (code === 'KeyQ' || code === 'Minus' || code === 'NumpadSubtract') dive.zoom = clampDiveZoom(dive.zoom * diveZoomStepOut);
+      else if (code === 'KeyE' || code === 'Equal' || code === 'NumpadAdd') dive.zoom = clampDiveZoom(dive.zoom * diveZoomStepIn);
+      else if (code === 'KeyR') {
+        dive.panX = 0;
+        dive.panY = 0;
+        dive.zoom = clampDiveZoom(dive.zoom);
+      } else if (code === 'Escape') {
+        if (typeof onExit === 'function') onExit();
+      } else {
+        return false;
+      }
+      return true;
+    }
+
+    function wheelDive(deltaY) {
+      if (!hasDive()) return false;
+      dive.zoom = clampDiveZoom(dive.zoom * (deltaY > 0 ? diveZoomStepOut : diveZoomStepIn));
+      return true;
+    }
+
+    function updateDive(dt, width, height) {
+      if (!hasDive()) return;
+      const a = dive.target;
+      dive.age += dt;
+      const centerEase = Math.min(1, dt * 5.5);
+      a.x += (width * 0.5 - a.x) * centerEase;
+      a.y += (height * 0.5 - a.y) * centerEase;
+      a.angle += dt * 0.08;
+      a.r += (dive.displayR - a.r) * Math.min(1, dt * 3.5);
+      if (dive.age < 1.2) {
+        dive.zoom = clampDiveZoom(dive.zoom * Math.pow(0.992, dt * 60));
+      }
+      a.fzoom = clampDiveZoom(dive.zoom);
+      a.fx = dive.fx0 + dive.panX;
+      a.fy = dive.fy0 + dive.panY;
+      a.spawnTelegraphAge = a.spawnTelegraphLife;
+    }
+
+    function drawDiveOverlay(ctx, width, height, autoDiveWaveInterval) {
+      if (!ctx) return;
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 14, 28, 0.72)';
+      ctx.fillRect(14, height - 108, Math.min(720, width - 28), 92);
+      ctx.strokeStyle = 'rgba(142, 190, 255, 0.55)';
+      ctx.strokeRect(14.5, height - 107.5, Math.min(720, width - 29), 91);
+      ctx.fillStyle = '#d7e9ff';
+      ctx.font = '16px "VT323", monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('Fractal Dive: arrows pan • Q/E zoom • wheel zoom • ESC return', 24, height - 98);
+      ctx.fillStyle = '#8ebdff';
+      ctx.fillText(`Auto every ${autoDiveWaveInterval} waves (random class) • or Alt/Ctrl + Fire on final kill`, 24, height - 74);
+      ctx.restore();
+    }
+
+    function consumeDiveTarget() {
+      if (!hasDive()) {
+        dive = null;
+        return null;
+      }
+      const target = dive.target;
+      dive = null;
+      return target;
+    }
+
+    return {
+      hasDive,
+      clearDive,
+      clampDiveZoom,
+      updateFractaloid,
+      drawFractaloidPerimeter,
+      drawFractaloids,
+      enterDive,
+      maybeEnterDive,
+      nudgeDive,
+      wheelDive,
+      updateDive,
+      drawDiveOverlay,
+      consumeDiveTarget
+    };
+  }
+
+  window.FrackingFractaloidRuntime = { create };
+})();
