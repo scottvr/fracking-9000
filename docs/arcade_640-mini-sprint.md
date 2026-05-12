@@ -68,7 +68,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Internal canvas dimensions stay fixed while browser window changes.
 
-3. [ ] Task 3 - Add integer upscale + letterbox presentation
+3. [x] Task 3 - Add integer upscale + letterbox presentation
    - Files: `scripts/game.js`, `styles/game.css` (if needed)
    - Compute largest integer scale that fits viewport.
    - Center playfield and letterbox remaining area.
@@ -79,7 +79,7 @@ Ship a selectable `arcade_640` mode that:
 
 4. [ ] Task 4 - Bind world simulation dimensions to arcade base res
    - Files: `scripts/game.js` (W/H assignments and resize lifecycle)
-   - In `arcade_640`, force logical world dimensions used by gameplay systems to `640x480`.
+   - In `arcade_640`, force logical world dimensions used by gameplay systems to selected fixed arcade preset dimensions.
    - Ensure spawn/wrap/collision systems use this fixed logical space.
    - Done when:
      - Wrap and collisions behave consistently regardless of monitor size.

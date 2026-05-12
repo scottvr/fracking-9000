@@ -151,6 +151,16 @@
 
   let W = 0, H = 0, DPR = 1;
 
+  function placeCanvasLayer(layer, x, y, width, height) {
+    if (!layer) return;
+    layer.style.left = x + 'px';
+    layer.style.top = y + 'px';
+    layer.style.right = 'auto';
+    layer.style.bottom = 'auto';
+    layer.style.width = width + 'px';
+    layer.style.height = height + 'px';
+  }
+
   function resize() {
     if (!canvas || !ctx || !fractalCanvas) return;
     const wrap = document.getElementById('game-wrap');
@@ -159,15 +169,20 @@
     const wrapHeight = wrap.clientHeight;
     if (IS_ARCADE_640) {
       DPR = 1;
-      // Task 2: fixed low-res internal buffers (Task 3 adds integer scaling/letterboxing).
+      // Task 2 + Task 3: fixed low-res internal buffers with centered integer upscale + letterbox.
       W = ARCADE_WIDTH;
       H = ARCADE_HEIGHT;
-      canvas.style.width = wrapWidth + 'px';
-      canvas.style.height = wrapHeight + 'px';
+      const fitScale = Math.min(wrapWidth / ARCADE_WIDTH, wrapHeight / ARCADE_HEIGHT);
+      const intScale = Math.floor(fitScale);
+      const displayScale = intScale >= 1 ? intScale : Math.max(0.1, fitScale);
+      const displayWidth = Math.max(1, Math.round(ARCADE_WIDTH * displayScale));
+      const displayHeight = Math.max(1, Math.round(ARCADE_HEIGHT * displayScale));
+      const offsetX = Math.floor((wrapWidth - displayWidth) * 0.5);
+      const offsetY = Math.floor((wrapHeight - displayHeight) * 0.5);
+      placeCanvasLayer(canvas, offsetX, offsetY, displayWidth, displayHeight);
       canvas.width = ARCADE_WIDTH;
       canvas.height = ARCADE_HEIGHT;
-      fractalCanvas.style.width = wrapWidth + 'px';
-      fractalCanvas.style.height = wrapHeight + 'px';
+      placeCanvasLayer(fractalCanvas, offsetX, offsetY, displayWidth, displayHeight);
       fractalCanvas.width = ARCADE_WIDTH;
       fractalCanvas.height = ARCADE_HEIGHT;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -175,12 +190,10 @@
       DPR = Math.min(window.devicePixelRatio || 1, 2);
       W = wrapWidth;
       H = wrapHeight;
-      canvas.style.width = W + 'px';
-      canvas.style.height = H + 'px';
+      placeCanvasLayer(canvas, 0, 0, W, H);
       canvas.width = Math.floor(W * DPR);
       canvas.height = Math.floor(H * DPR);
-      fractalCanvas.style.width = W + 'px';
-      fractalCanvas.style.height = H + 'px';
+      placeCanvasLayer(fractalCanvas, 0, 0, W, H);
       fractalCanvas.width = Math.floor(W * DPR);
       fractalCanvas.height = Math.floor(H * DPR);
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
