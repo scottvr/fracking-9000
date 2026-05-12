@@ -111,7 +111,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Opening `index.html` without params boots into `arcade_640` at `1024x768`.
 
-7. [ ] Task 7 - Tune CRT background black for arcade mode
+7. [x] Task 7 - Tune CRT background black for arcade mode
    - Files: `styles/game.css`
    - Keep lifted near-black (not pure `#000`) and ensure letterbox areas visually match.
    - Done when:

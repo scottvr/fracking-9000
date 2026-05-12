@@ -2,8 +2,11 @@
 
   :root {
     /* Lifted phosphor black: not true #000, with a faint cool bias. */
-    --crt-black: #0a0d12;
-    --crt-black-deep: #070a0e;
+    --crt-black-lift: #0d131b;
+    --crt-black: #090e14;
+    --crt-black-deep: #05080d;
+    --crt-tube-vignette: rgba(5, 8, 13, 0.74);
+    --crt-tube-center: rgba(13, 19, 27, 0.22);
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
@@ -12,7 +15,8 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: var(--crt-black-deep);
+    background:
+      radial-gradient(ellipse at 50% 46%, var(--crt-black-lift) 0%, var(--crt-black) 52%, var(--crt-black-deep) 100%);
     font-family: 'VT323', monospace;
     color: #ddd;
     touch-action: none;
@@ -26,6 +30,21 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse at 50% 46%, var(--crt-black-lift) 0%, var(--crt-black) 52%, var(--crt-black-deep) 100%);
+  }
+
+  /* Shared tube layer so letterbox and active playfield sit on one CRT surface. */
+  #game-wrap::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 3;
+    background:
+      radial-gradient(ellipse at center, var(--crt-tube-center) 0%, rgba(10, 15, 22, 0.16) 52%, var(--crt-tube-vignette) 100%),
+      linear-gradient(180deg, rgba(16, 24, 34, 0.08) 0%, rgba(8, 12, 18, 0.14) 100%);
   }
 
   #game-wrap canvas {
@@ -36,8 +55,10 @@
     touch-action: none;
   }
   #game {
-    background: radial-gradient(ellipse at center, #0d1219 0%, var(--crt-black) 46%, var(--crt-black-deep) 100%);
-    box-shadow: 0 0 40px rgba(255,255,255,0.06) inset;
+    background: radial-gradient(ellipse at center, var(--crt-black-lift) 0%, var(--crt-black) 46%, var(--crt-black-deep) 100%);
+    box-shadow:
+      0 0 40px rgba(255,255,255,0.06) inset,
+      0 0 0 1px rgba(146, 176, 206, 0.11);
     z-index: 1;
   }
   #fractal-layer {
