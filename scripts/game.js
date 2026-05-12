@@ -64,6 +64,9 @@
     noteBootWarning('Fractal renderer module missing; using vector fallback.');
   }
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const perfOverlayEnabledByQuery = urlParams.get('perf') === '1' || urlParams.get('perfOverlay') === '1';
+
   const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   if (isMobile) {
     document.body.classList.add('mobile');
@@ -235,6 +238,13 @@
     e.preventDefault();
   }, { passive: false });
 
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'F8' && window.frackingPerf && typeof window.frackingPerf.toggle === 'function') {
+      window.frackingPerf.toggle();
+      e.preventDefault();
+    }
+  });
+
   // ============================================================
   // GAME STATE
   // ============================================================
@@ -257,6 +267,35 @@
   let waveProfile = null;
   let activeFractaloidClass = 'mandelbrot';
   let deathLifeSpent = false;
+  const perfMetrics = (window.FrackingPerfMetrics && typeof window.FrackingPerfMetrics.create === 'function')
+    ? window.FrackingPerfMetrics.create({
+        overlayVisible: perfOverlayEnabledByQuery,
+        metaProvider: () => ({
+          mode: 'native',
+          state,
+          wave,
+          viewport: `${W}x${H}`,
+          render: `${canvas ? canvas.width : 0}x${canvas ? canvas.height : 0}`,
+          dpr: DPR
+        })
+      })
+    : {
+        beginFrame: () => null,
+        endFrame: () => {},
+        startCapture: () => null,
+        stopCapture: () => null,
+        snapshot: () => null,
+        getSnapshots: () => [],
+        getRollingStats: () => ({}),
+        clearSnapshots: () => {},
+        setOverlayVisible: () => {},
+        isOverlayVisible: () => false,
+        bindGlobalApi: () => null
+      };
+  perfMetrics.bindGlobalApi();
+  if (window.frackingPerf && perfOverlayEnabledByQuery) {
+    console.info('[Perf] Overlay enabled. Console API: window.frackingPerf.start(label), stop(), snap(label), stats(), list(), show(), hide(), toggle()');
+  }
   const funPack = (window.FrackingFunPack && typeof window.FrackingFunPack.create === 'function')
     ? window.FrackingFunPack.create()
     : {
@@ -1685,6 +1724,24 @@
     }
   }
 
+  function perfFrameInfo(dt) {
+    return {
+      dtMs: dt * 1000,
+      state,
+      wave,
+      fractaloids: fractaloids.length,
+      bullets: bullets.length,
+      saucerBullets: saucerBullets.length,
+      particles: particles.length,
+      shockwaves: shockwaves.length,
+      viewportWidth: W,
+      viewportHeight: H,
+      renderWidth: canvas ? canvas.width : 0,
+      renderHeight: canvas ? canvas.height : 0,
+      dpr: DPR
+    };
+  }
+
   // ============================================================
   // MAIN LOOP
   // ============================================================
@@ -1693,6 +1750,7 @@
 
   function frame(now) {
     if (!ctx) return;
+    const perfFrame = perfMetrics.beginFrame(now);
     let dt = (now - lastTime) / 1000;
     if (dt > 0.05) dt = 0.05; // clamp
     lastTime = now;
@@ -1712,6 +1770,7 @@
       drawFractaloids(totalTime, []);
       drawFractalDiveOverlay();
       updateHUD();
+      perfMetrics.endFrame(perfFrame, perfFrameInfo(dt));
       requestAnimationFrame(frame);
       return;
     }
@@ -1848,6 +1907,7 @@
       drawFractaloids(totalTime, []);
     }
 
+    perfMetrics.endFrame(perfFrame, perfFrameInfo(dt));
     requestAnimationFrame(frame);
   }
 

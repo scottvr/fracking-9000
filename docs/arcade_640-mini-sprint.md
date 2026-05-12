@@ -1,0 +1,136 @@
+# Arcade 640 Mini-Sprint
+
+Feature branch: `feature/arcade_640`  
+Status: `planning ready`
+
+## Locked Decisions
+
+- [x] Fixed internal render resolution and world simulation resolution.
+- [x] Default target: `640x480` (support `480x640` portrait as a mode variant if needed).
+- [x] Integer scaling is preferred.
+- [x] Default vector glow tier in `arcade_640`: `medium`.
+
+## Sprint Goal
+
+Ship a selectable `arcade_640` mode that:
+
+- runs world + render at fixed low resolution,
+- scales cleanly to modern displays with letterboxing,
+- keeps CRT/vector style,
+- improves frame-time versus current `native` mode.
+
+## Task Board (In Order)
+
+0. [x] Task 0 - Baseline metrics instrumentation and capture workflow
+   - Files: `scripts/perf-metrics.js`, `scripts/game.js`, `index.html`
+   - Add lightweight in-engine metrics collector:
+     - rolling window stats (FPS, frame ms avg/p95/p99, CPU ms avg/p95, slow-frame ratios),
+     - capture snapshots with labels for baseline comparison.
+   - Add global console API:
+     - `window.frackingPerf.start(label)`
+     - `window.frackingPerf.stop()`
+     - `window.frackingPerf.snap(label)`
+     - `window.frackingPerf.stats()`
+     - `window.frackingPerf.list()`
+   - Add optional overlay via query parameter:
+     - `?perf=1` (or `?perfOverlay=1`)
+     - toggle with `F8`.
+   - Baseline capture protocol:
+     - Start run with overlay: open game URL with `?perf=1`
+     - Begin capture: `window.frackingPerf.start('baseline_busy_wave_native')`
+     - Play target scenario for 60-120s
+     - End capture: `window.frackingPerf.stop()`
+     - Persist result from console object (JSON) for later A/B.
+   - Done when:
+     - we can produce repeatable labeled baseline snapshots before `arcade_640` changes.
+
+1. [ ] Task 1 - Add mode/config scaffolding
+   - Files: `scripts/game.js`
+   - Add constants/settings:
+     - `RENDER_MODE` (`native`, `arcade_640`)
+     - `ARCADE_WIDTH = 640`
+     - `ARCADE_HEIGHT = 480`
+     - `ARCADE_GLOW_QUALITY = 'medium'`
+   - Add helper booleans for mode checks to reduce branching noise.
+   - Done when:
+     - Game boots with no behavior change in `native`.
+
+2. [ ] Task 2 - Implement fixed internal canvas sizing for `arcade_640`
+   - Files: `scripts/game.js` (`resize()` path)
+   - In `arcade_640`, set internal canvas pixel dimensions directly to `640x480`.
+   - Do not multiply internal buffer by device DPR in this mode.
+   - Apply same sizing policy to both `#game` and `#fractal-layer`.
+   - Done when:
+     - Internal canvas dimensions stay fixed while browser window changes.
+
+3. [ ] Task 3 - Add integer upscale + letterbox presentation
+   - Files: `scripts/game.js`, `styles/game.css` (if needed)
+   - Compute largest integer scale that fits viewport.
+   - Center playfield and letterbox remaining area.
+   - Fallback: if viewport is smaller than base res, allow fractional downscale to fit.
+   - Done when:
+     - No stretching distortion.
+     - Pixel edges stay crisp.
+
+4. [ ] Task 4 - Bind world simulation dimensions to arcade base res
+   - Files: `scripts/game.js` (W/H assignments and resize lifecycle)
+   - In `arcade_640`, force logical world dimensions used by gameplay systems to `640x480`.
+   - Ensure spawn/wrap/collision systems use this fixed logical space.
+   - Done when:
+     - Wrap and collisions behave consistently regardless of monitor size.
+
+5. [ ] Task 5 - Normalize input/dive interaction under display scaling
+   - Files: `scripts/game.js`, `scripts/fractaloid-runtime.js` (if needed)
+   - Convert pointer/pan deltas through current display scale.
+   - Keep zoom/pan feel stable between `native` and `arcade_640`.
+   - Done when:
+     - Dive controls feel correct and predictable in scaled mode.
+
+6. [ ] Task 6 - Add vector glow quality tiers and wire `medium` default
+   - Files: `scripts/game.js` (`strokeWithVectorGlow` + config plumbing)
+   - Tier behavior:
+     - `high`: halo + body + core (current rich style)
+     - `medium`: reduced halo blur/alpha and tighter core
+     - `low`: core-first minimal halo
+   - Apply `medium` automatically when `RENDER_MODE === 'arcade_640'`.
+   - Done when:
+     - Visual style remains coherent with measurable performance relief.
+
+7. [ ] Task 7 - Tune CRT background black for arcade mode
+   - Files: `styles/game.css`
+   - Keep lifted near-black (not pure `#000`) and ensure letterbox areas visually match.
+   - Done when:
+     - Borders and playfield feel like one tube/cabinet surface.
+
+8. [ ] Task 8 - Add mode toggle + quick sanity instrumentation
+   - Files: `scripts/game.js` (and HUD text only if useful)
+   - Add a low-friction way to switch modes for testing (constant or temporary key toggle).
+   - Add lightweight FPS/frame-time readout during development if needed.
+   - Done when:
+     - Easy A/B between `native` and `arcade_640`.
+
+9. [ ] Task 9 - Validation pass and cleanup
+   - Files: touched files from tasks above
+   - Remove temporary debug noise.
+   - Run syntax checks:
+     - `node --check scripts/game.js`
+     - `node --check scripts/fractaloid-runtime.js`
+   - Done when:
+     - No syntax errors.
+     - No obvious regression in title/gameover/touch UI.
+
+## Performance Acceptance
+
+- [ ] Average frame time improves versus current baseline in a busy wave scene.
+- [ ] No major increase in input latency feel.
+- [ ] Fractaloid wrap/collision behavior remains correct.
+- [ ] Dive mode remains usable.
+
+## Definition of Done
+
+- [ ] `arcade_640` mode is implemented and selectable.
+- [ ] Internal render buffers are fixed to base resolution in that mode.
+- [ ] World simulation dimensions are fixed to base resolution in that mode.
+- [ ] Integer upscale + letterbox presentation is stable.
+- [ ] Default glow quality in `arcade_640` is `medium`.
+- [ ] Performance improvement is verified against baseline.
