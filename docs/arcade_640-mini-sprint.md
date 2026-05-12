@@ -84,7 +84,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Wrap and collisions behave consistently regardless of monitor size.
 
-5. [ ] Task 5 - Normalize input/dive interaction under display scaling
+5. [x] Task 5 - Normalize input/dive interaction under display scaling
    - Files: `scripts/game.js`, `scripts/fractaloid-runtime.js` (if needed)
    - Convert pointer/pan deltas through current display scale.
    - Keep zoom/pan feel stable between `native` and `arcade_640`.

@@ -151,6 +151,7 @@
 
   let W = 0, H = 0, DPR = 1;
   let VIEW_W = 0, VIEW_H = 0;
+  let DISPLAY_SCALE = 1;
 
   function placeCanvasLayer(layer, x, y, width, height) {
     if (!layer) return;
@@ -182,6 +183,7 @@
       const displayHeight = Math.max(1, Math.round(ARCADE_HEIGHT * displayScale));
       const offsetX = Math.floor((wrapWidth - displayWidth) * 0.5);
       const offsetY = Math.floor((wrapHeight - displayHeight) * 0.5);
+      DISPLAY_SCALE = displayScale;
       placeCanvasLayer(canvas, offsetX, offsetY, displayWidth, displayHeight);
       canvas.width = ARCADE_WIDTH;
       canvas.height = ARCADE_HEIGHT;
@@ -193,6 +195,7 @@
       DPR = Math.min(window.devicePixelRatio || 1, 2);
       W = wrapWidth;
       H = wrapHeight;
+      DISPLAY_SCALE = 1;
       placeCanvasLayer(canvas, 0, 0, W, H);
       canvas.width = Math.floor(W * DPR);
       canvas.height = Math.floor(H * DPR);
@@ -286,7 +289,9 @@
 
   function nudgeFractalDive(code, shiftKey = false) {
     if (state !== 'fractaldive' || !fractaloidRuntimeSystem) return false;
-    return fractaloidRuntimeSystem.nudgeDive(code, shiftKey, () => exitFractalDive());
+    return fractaloidRuntimeSystem.nudgeDive(code, shiftKey, () => exitFractalDive(), {
+      displayScale: DISPLAY_SCALE
+    });
   }
 
   window.addEventListener('keydown', (e) => {
@@ -296,7 +301,7 @@
 
   window.addEventListener('wheel', (e) => {
     if (state !== 'fractaldive' || !fractaloidRuntimeSystem || !fractaloidRuntimeSystem.hasDive()) return;
-    fractaloidRuntimeSystem.wheelDive(e.deltaY);
+    fractaloidRuntimeSystem.wheelDive(e.deltaY, { displayScale: DISPLAY_SCALE });
     e.preventDefault();
   }, { passive: false });
 
@@ -340,6 +345,7 @@
           wave,
           viewport: `${VIEW_W}x${VIEW_H}`,
           world: `${W}x${H}`,
+          displayScale: DISPLAY_SCALE,
           render: `${canvas ? canvas.width : 0}x${canvas ? canvas.height : 0}`,
           dpr: DPR
         })
@@ -1803,6 +1809,7 @@
       viewportHeight: VIEW_H,
       worldWidth: W,
       worldHeight: H,
+      displayScale: DISPLAY_SCALE,
       renderWidth: canvas ? canvas.width : 0,
       renderHeight: canvas ? canvas.height : 0,
       dpr: DPR
