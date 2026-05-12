@@ -290,7 +290,7 @@
 
   // Tunable constants (classic-ish)
   const SHIP_SIZE = 20;
-  const SHIP_TURN = 4.0 // rad/s
+  const SHIP_TURN = 3.0 // rad/s
   const SHIP_THRUST = 220; // px/s^2
   const SHIP_FRICTION = 0.4; // per second
   const SHIP_MAX_SPEED = 666;
@@ -346,7 +346,7 @@
   const FRACTALOID_COLORIZER_ENHANCED = FRACTALOID_COLORIZER_MODE === 'enhanced';
   const FRACTALOID_ENHANCED_LIFTMIX = false; // set true to re-enable luma-lift rescue in enhanced mode
   const FRACTALOID_CHROMA_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 1.0 : 0.0; // rescue boosts are enhanced-only
-  const FRACTALOID_NEON_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 1.0 : 0.5; // boosted glow path is enhanced-only (temporaraily enabled in classic mode deliberately for testing.)
+  const FRACTALOID_NEON_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 1.0 : 1.0; // boosted glow path is enhanced-only (temporaraily enabled in classic mode deliberately for testing.)
   const SAUCER_FRACTAL_CLASS = 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch'
   const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch'];
   const shipIconAsset = window.FrackingShipIcon || null;
@@ -470,8 +470,8 @@
     { name: 'Needle', focusX: -1.25066, focusY: 0.02012, seedBias: 0.56, spread: 0.62, zoomBase: 1.86 },
     { name: 'Elephant', focusX: 0.285, focusY: 0.012, seedBias: 0.78, spread: 0.72, zoomBase: 1.78 }
   ];
-  const SAUCER_LARGE = { r: 17, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
-  const SAUCER_SMALL = { r: 15, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.75 };
+  const SAUCER_LARGE = { r: 21, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
+  const SAUCER_SMALL = { r: 19, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.75 };
   gameplaySystems = (window.FrackingGameplaySystems && typeof window.FrackingGameplaySystems.create === 'function')
     ? window.FrackingGameplaySystems.create({
         ctx,
@@ -552,16 +552,18 @@
     if (!context || typeof drawStrokePath !== 'function') return;
     const baseAlpha = context.globalAlpha;
     const baseWidth = Number.isFinite(opts.baseWidth) ? opts.baseWidth : context.lineWidth;
-    const haloWidthMul = Number.isFinite(opts.haloWidthMul) ? opts.haloWidthMul : 2.1;
-    const haloAlpha = Number.isFinite(opts.haloAlpha) ? opts.haloAlpha : 0.26;
+    const haloWidthMul = Number.isFinite(opts.haloWidthMul) ? opts.haloWidthMul : 1.85;
+    const haloAlpha = Number.isFinite(opts.haloAlpha) ? opts.haloAlpha : 0.22;
+    const bodyWidthMul = Number.isFinite(opts.bodyWidthMul) ? opts.bodyWidthMul : 1.0;
+    const bodyAlpha = Number.isFinite(opts.bodyAlpha) ? opts.bodyAlpha : 0.58;
+    const coreWidthMul = Number.isFinite(opts.coreWidthMul) ? opts.coreWidthMul : 0.50;
     const coreAlpha = Number.isFinite(opts.coreAlpha) ? opts.coreAlpha : 1.0;
-    const blur = Number.isFinite(opts.blur) ? opts.blur : 6.4;
+    const blur = Number.isFinite(opts.blur) ? opts.blur : 4.8;
     const glowEnabled = opts.glowEnabled !== false;
     const hasHalo = glowEnabled && haloAlpha > 0;
     const path = opts.path || null;
 
     context.save();
-    context.lineWidth = baseWidth;
     if (hasHalo) {
       context.globalAlpha = baseAlpha * haloAlpha;
       context.lineWidth = Math.max(0.1, baseWidth * haloWidthMul);
@@ -571,10 +573,15 @@
       if (path) context.stroke(path); else context.stroke();
     }
 
-    context.globalAlpha = baseAlpha * coreAlpha;
-    context.lineWidth = baseWidth;
+    context.globalAlpha = baseAlpha * bodyAlpha;
+    context.lineWidth = Math.max(0.1, baseWidth * bodyWidthMul);
     context.shadowBlur = 0;
     context.shadowColor = 'transparent';
+    drawStrokePath();
+    if (path) context.stroke(path); else context.stroke();
+
+    context.globalAlpha = baseAlpha * coreAlpha;
+    context.lineWidth = Math.max(0.1, baseWidth * coreWidthMul);
     drawStrokePath();
     if (path) context.stroke(path); else context.stroke();
     context.restore();
