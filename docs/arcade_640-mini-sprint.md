@@ -117,7 +117,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Borders and playfield feel like one tube/cabinet surface.
 
-8. [ ] Task 8 - Add mode toggle + quick sanity instrumentation
+8. [x] Task 8 - Add mode toggle + quick sanity instrumentation
    - Files: `scripts/game.js` (and HUD text only if useful)
    - Add a low-friction way to switch modes for testing (constant or temporary key toggle).
    - `mode` query-param switching is available for testing now:
@@ -127,7 +127,7 @@ Ship a selectable `arcade_640` mode that:
    - Done when:
      - Easy A/B between `native` and `arcade_640`.
 
-9. [ ] Task 9 - Validation pass and cleanup
+9. [x] Task 9 - Validation pass and cleanup
    - Files: touched files from tasks above
    - Remove temporary debug noise.
    - Run syntax checks:
@@ -139,16 +139,22 @@ Ship a selectable `arcade_640` mode that:
 
 ## Performance Acceptance
 
-- [ ] Average frame time improves versus current baseline in a busy wave scene.
-- [ ] No major increase in input latency feel.
-- [ ] Fractaloid wrap/collision behavior remains correct.
-- [ ] Dive mode remains usable.
+- [x] Average frame time improves versus current baseline in a busy wave scene.
+- [x] No major increase in input latency feel.
+- [x] Fractaloid wrap/collision behavior remains correct.
+- [x] Dive mode remains usable.
 
 ## Definition of Done
 
-- [ ] `arcade_640` mode is implemented and selectable.
-- [ ] Internal render buffers are fixed to base resolution in that mode.
-- [ ] World simulation dimensions are fixed to base resolution in that mode.
-- [ ] Integer upscale + letterbox presentation is stable.
-- [ ] Default glow quality in `arcade_640` is `medium`.
-- [ ] Performance improvement is verified against baseline.
+- [x] `arcade_640` mode is implemented and selectable.
+- [x] Internal render buffers are fixed to base resolution in that mode.
+- [x] World simulation dimensions are fixed to base resolution in that mode.
+- [x] Integer upscale + letterbox presentation is stable.
+- [x] Default glow quality in `arcade_640` is `medium`.
+- [x] Performance improvement is verified against baseline.
+
+Quote from reviewer:
+
+```
+ Holy shit btw.. it is beautiful chaos at the "end". I made it to level 20; the highest I've ever made it and once I died the fractaloids ran wild, overtook the screen, which briefly turned black, only to be disrupted by a splendor of color when a saucer came and blew a few of them to dust.. the fractals were well-zoomed, palettes were clear and perfect. eventually we'll have to give the player a way to resign, keeping their score when they get tired of watching their gorgeous defeat by math and space rocks.
+ ```
