@@ -90,11 +90,15 @@
         : (a) => drawFractaloidPerimeter(ctx, a, true);
 
       const perimeterOn = perimeterMode === 'polygon';
+      const diveMode = hasDive();
+      const renderChromaTweak = diveMode ? 1 : chromaTweak;
+      const renderNeonTweak = diveMode ? Math.max(neonTweak, 0.24) : neonTweak;
       if (fractalRenderer) {
         fractalRenderer.render(fractaloids, timeSec, dpr, warpBullets, {
           perimeterOn,
-          chromaTweak,
-          neonTweak
+          chromaTweak: renderChromaTweak,
+          neonTweak: renderNeonTweak,
+          diveMode
         });
         if (perimeterOn) {
           for (const a of fractaloids) drawPerimeter(a);
@@ -196,7 +200,6 @@
       const centerEase = Math.min(1, dt * 5.5);
       a.x += (width * 0.5 - a.x) * centerEase;
       a.y += (height * 0.5 - a.y) * centerEase;
-      a.angle += dt * 0.08;
       a.r += (dive.displayR - a.r) * Math.min(1, dt * 3.5);
       if (dive.age < 1.2) {
         dive.zoom = clampDiveZoom(dive.zoom * Math.pow(0.992, dt * 60));

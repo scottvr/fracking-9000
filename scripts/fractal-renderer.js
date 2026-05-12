@@ -70,6 +70,7 @@ function createFractalRenderer(glCtx) {
     uniform float u_perimeterOn;
     uniform float u_chromaTweak;
     uniform float u_neonTweak;
+    uniform float u_diveMode;
     out vec4 outColor;
 
     vec3 paletteCosmic(float t, float seed, float cycle) {
@@ -196,21 +197,26 @@ function createFractalRenderer(glCtx) {
       float r = length(v_local);
       bool isJulia = abs(mode - MODE_JULIA) < 0.5;
       bool isMagnet = abs(mode - MODE_MAGNET) < 0.5;
+      bool inDive = u_diveMode > 0.5;
       float chromaTweak = clamp(u_chromaTweak, 0.0, 1.0);
       float neonTweak = clamp(u_neonTweak * (isJulia ? 1.5 : 1.0), 0.0, 1.0);
       float ang = atan(v_local.y, v_local.x);
       float edgePhase = v_palette * 6.28318 + dot(v_fractal.xy, vec2(23.17, 37.91));
-      float edgeNoise = 0.12 * sin(7.0 * ang + edgePhase + v_spin * NON_JULIA_EDGE_SPIN_WOBBLE)
-                      + 0.07 * sin(13.0 * ang + edgePhase * 1.37);
+      float edgeNoise = inDive
+        ? 0.0
+        : (0.12 * sin(7.0 * ang + edgePhase + v_spin * NON_JULIA_EDGE_SPIN_WOBBLE)
+          + 0.07 * sin(13.0 * ang + edgePhase * 1.37));
       float edge = 1.0 + edgeNoise;
       // Non-Julia classes keep the rock shell; Julia derives visible silhouette from iteration field.
-      float edgeClip = isJulia ? 1.22 : edge * NON_JULIA_OUTER_PAD;
+      float edgeClip = inDive ? 1.0 : (isJulia ? 1.22 : edge * NON_JULIA_OUTER_PAD);
       if (r > edgeClip) {
         discard;
       }
 
-      vec2 p = isJulia ? v_local : (v_local / edge);
-      if (!isJulia) p *= NON_JULIA_VIEW_SCALE;
+      vec2 p = inDive
+        ? v_local
+        : (isJulia ? v_local : (v_local / edge));
+      if (!isJulia && !inDive) p *= NON_JULIA_VIEW_SCALE;
       float domainAngle = v_spin * DOMAIN_SPIN_FACTOR + u_time * DOMAIN_TIME_FACTOR;
       float c = cos(domainAngle);
       float s = sin(domainAngle);
@@ -233,16 +239,22 @@ function createFractalRenderer(glCtx) {
       vec2 z = vec2(0.0);
       if (isJulia) {
         z = samplePoint;
-        vec2 cDrift = vec2(
-          sin(u_time * 0.19 + v_palette * 8.3) * 0.0042,
-          cos(u_time * 0.17 + v_palette * 6.7) * 0.0042
-        );
+        vec2 cDrift = inDive
+          ? vec2(0.0)
+          : vec2(
+            sin(u_time * 0.19 + v_palette * 8.3) * 0.0042,
+            cos(u_time * 0.17 + v_palette * 6.7) * 0.0042
+          );
         cplx = v_juliaC + cDrift;
       }
 
       // Linear iteration ramp by growth size ratio:
       // v_sizeNorm = 0 at spawn size, 1 at ~3x spawn size.
       int maxIter = int(mix(50.0, 150.0, clamp(v_sizeNorm, 0.0, 1.0)) + 0.5);
+      if (inDive) {
+        float zoomDepth = clamp(log2(1.0 / max(v_fractal.z, 1e-7)), 0.0, 16.0);
+        maxIter = int(clamp(180.0 + zoomDepth * 18.0, 180.0, 360.0));
+      }
       int iBreak = maxIter;
       float smoothIter = float(maxIter);
       float smoothBase = 2.8;
@@ -264,7 +276,7 @@ function createFractalRenderer(glCtx) {
       float orbitTrapCross = 1e9;
       float orbitTrapCircle = 1e9;
 
-      for (int i = 0; i < 180; i++) {
+      for (int i = 0; i < 360; i++) {
         if (i >= maxIter) break;
         if (abs(mode - MODE_TAU) < 0.5) {
           z = cPowReal(z, TAU_POWER) + cplx;
@@ -314,11 +326,13 @@ function createFractalRenderer(glCtx) {
       float bandPhase = warpEnergy * 0.022 + v_palette * 0.17;
       // Force visible variation on tiny fractaloids by quantizing coarse bands.
       float bandCoordWide = smoothIter * mix(0.052, 0.0096, v_sizeNorm);
-      float bandWideQuant = floor(bandCoordWide * 24.0) / 14.0;
+      float bandWideQuant = inDive ? bandCoordWide : floor(bandCoordWide * 24.0) / 14.0;
       float bandCoordDetail = smoothIter * mix(0.015, 0.044, v_sizeNorm);
       float tWide = fract(bandWideQuant + bandPhase);
       float tDetail = fract(bandCoordDetail + bandPhase * 0.52);
-      float t = mix(tWide, tDetail, 0.18);
+      float t = inDive
+        ? fract(bandCoordDetail * 0.7 + bandPhase * 0.85)
+        : mix(tWide, tDetail, 0.18);
       float paletteCycle = u_time * paletteCycleRate(v_paletteMode, v_palette) + v_palette * 6.28318;
       float insideMaskHard = step(float(maxIter), float(iBreak));
       float insideMask = insideMaskHard;
@@ -384,7 +398,7 @@ function createFractalRenderer(glCtx) {
         color += vec3(0.06, 0.05, 0.08) * boundaryBand * neonTweak;
       }
 
-      if (u_perimeterOn < 0.5) {
+      if (u_perimeterOn < 0.5 && !inDive) {
         // Outlineless mode: darken toward black, but fail-open so fractaloids never vanish.
         float outsideNearBoundary = (1.0 - insideMask) * smoothstep(0.46, 0.997, iterRatio);
         float bandEdge = abs(fract(bandCoordWide * 1.35 + bandPhase * 0.31) - 0.5);
@@ -491,6 +505,7 @@ function createFractalRenderer(glCtx) {
   const uPerimeterOn = glCtx.getUniformLocation(program, 'u_perimeterOn');
   const uChromaTweak = glCtx.getUniformLocation(program, 'u_chromaTweak');
   const uNeonTweak = glCtx.getUniformLocation(program, 'u_neonTweak');
+  const uDiveMode = glCtx.getUniformLocation(program, 'u_diveMode');
 
   const data = new Float32Array(maxInstances * floatsPerInstance);
   const warpData = new Float32Array(maxWarpBullets * 3);
@@ -555,9 +570,11 @@ function createFractalRenderer(glCtx) {
     const perimeterOn = options && options.perimeterOn ? 1.0 : 0.0;
     const chromaTweak = options && typeof options.chromaTweak === 'number' ? options.chromaTweak : 1.0;
     const neonTweak = options && typeof options.neonTweak === 'number' ? options.neonTweak : 1.0;
+    const diveMode = options && options.diveMode ? 1.0 : 0.0;
     glCtx.uniform1f(uPerimeterOn, perimeterOn);
     glCtx.uniform1f(uChromaTweak, chromaTweak);
     glCtx.uniform1f(uNeonTweak, neonTweak);
+    glCtx.uniform1f(uDiveMode, diveMode);
     glCtx.bindVertexArray(vao);
     glCtx.bindBuffer(glCtx.ARRAY_BUFFER, instances);
     glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, data.subarray(0, count * floatsPerInstance));
