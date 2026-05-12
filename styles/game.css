@@ -40,31 +40,41 @@
     z-index: 2;
   }
 
-  /* CRT scanlines */
-  #game-wrap::after {
+  /* CRT pass over all in-game layers (canvases, HUD, controls). */
+  body.playing::before,
+  body.playing::after {
     content: '';
     position: fixed;
     inset: 0;
     pointer-events: none;
-    background: repeating-linear-gradient(
-      0deg,
-      rgba(0,0,0,0) 0px,
-      rgba(0,0,0,0) 2px,
-      rgba(0,0,0,0.09) 3px,
-      rgba(0,0,0,0.09) 4px
-    );
-    mix-blend-mode: multiply;
-    z-index: 5;
   }
 
-  /* Vignette */
-  #game-wrap::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(ellipse at center, transparent 58%, rgba(0,0,0,0.36) 100%);
-    z-index: 4;
+  body.playing::before {
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 1px,
+      rgba(0, 0, 0, 0.16) 2px,
+      rgba(0, 0, 0, 0.16) 3px
+    );
+    mix-blend-mode: multiply;
+    z-index: 40;
+  }
+
+  body.playing::after {
+    background:
+      radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.48) 100%),
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 0, 0, 0.028) 0px,
+        rgba(255, 0, 0, 0.028) 1px,
+        rgba(0, 255, 255, 0.018) 2px,
+        rgba(0, 255, 255, 0.018) 3px,
+        rgba(0, 0, 0, 0.0) 4px,
+        rgba(0, 0, 0, 0.0) 6px
+      );
+    mix-blend-mode: screen;
+    z-index: 39;
   }
 
   /* HUD */
