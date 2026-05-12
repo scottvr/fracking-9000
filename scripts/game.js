@@ -40,6 +40,9 @@
   if (!(window.FrackingFractaloidCombat && typeof window.FrackingFractaloidCombat.create === 'function')) {
     noteBootWarning('Fractaloid combat module missing; using inline combat fallback.');
   }
+  if (!(window.FrackingGameplaySystems && typeof window.FrackingGameplaySystems.create === 'function')) {
+    noteBootCritical('Gameplay systems module missing; saucer/particles/collision orchestration unavailable.');
+  }
   if (!(window.FrackingInputFeel && typeof window.FrackingInputFeel.create === 'function')) {
     noteBootWarning('Input-feel module missing; using direct input without tap grace/buffer.');
   }
@@ -214,6 +217,7 @@
       })();
   let fractaloidRuntimeSystem = null;
   let fractaloidCombatSystem = null;
+  let gameplaySystems = null;
 
   function nudgeFractalDive(code, shiftKey = false) {
     if (state !== 'fractaldive' || !fractaloidRuntimeSystem) return false;
@@ -279,16 +283,16 @@
   let wavePace = { spawnMul: 1, speedMul: 1, saucerCadenceMul: 1 };
 
   // Tunable constants (classic-ish)
-  const SHIP_SIZE = 22;
-  const SHIP_TURN = 4.5; // rad/s
+  const SHIP_SIZE = 20;
+  const SHIP_TURN = 4.0 // rad/s
   const SHIP_THRUST = 220; // px/s^2
   const SHIP_FRICTION = 0.4; // per second
   const SHIP_MAX_SPEED = 420;
   const BULLET_SPEED = 540;
   const BULLET_LIFE = 0.85;
-  const MAX_BULLETS = 8; // power-of-two ammo ceiling
-  const FIRE_COOLDOWN_BASE = 0.04;
-  const FIRE_PATTERN = [2, 2,  4, 2, 2, 4, 8, 4, 2];
+  const MAX_BULLETS = 16; // power-of-two ammo ceiling
+  const FIRE_COOLDOWN_BASE = 0.03;
+  const FIRE_PATTERN = [ 4, 4, 2, 2, 8, 8 ];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
   const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia' | 'mandelbrot'
@@ -456,9 +460,61 @@
     { name: 'Needle', focusX: -1.25066, focusY: 0.02012, seedBias: 0.56, spread: 0.62, zoomBase: 1.86 },
     { name: 'Elephant', focusX: 0.285, focusY: 0.012, seedBias: 0.78, spread: 0.72, zoomBase: 1.78 }
   ];
-
   const SAUCER_LARGE = { r: 18, score: 200, speed: 90, fireRate: 1.6, accuracy: 0.0 };
   const SAUCER_SMALL = { r: 15, score: 1000, speed: 130, fireRate: 1.0, accuracy: 0.75 };
+  gameplaySystems = (window.FrackingGameplaySystems && typeof window.FrackingGameplaySystems.create === 'function')
+    ? window.FrackingGameplaySystems.create({
+        ctx,
+        rand,
+        randSign,
+        dist2,
+        maybeEnterFractalDive,
+        damageFractaloid,
+        killShip,
+        resolveSaucerFractalClass,
+        drawSierpinski,
+        sfx,
+        SAUCER_LARGE,
+        SAUCER_SMALL,
+        BULLET_SPEED,
+        SHOCKWAVE_LIFE,
+        SHOCKWAVE_RADIUS_GAIN,
+        SHOCKWAVE_WIDTH,
+        state: {
+          getWidth: () => W,
+          getHeight: () => H,
+          getScore: () => score,
+          setScore: (v) => { score = v; },
+          getLives: () => lives,
+          setLives: (v) => { lives = v; },
+          getNextExtraLife: () => nextExtraLife,
+          setNextExtraLife: (v) => { nextExtraLife = v; },
+          getWave: () => wave,
+          getShip: () => ship,
+          getBullets: () => bullets,
+          getSaucerBullets: () => saucerBullets,
+          getFractaloids: () => fractaloids,
+          getParticles: () => particles,
+          getShockwaves: () => shockwaves,
+          getSaucer: () => saucer,
+          setSaucer: (v) => { saucer = v; }
+        }
+      })
+    : {
+        spawnSaucer: () => {},
+        updateSaucer: () => {},
+        drawSaucer: () => {},
+        explode: () => {},
+        spawnShockwave: () => {},
+        updateParticles: () => {},
+        updateShockwaves: () => {},
+        drawParticles: () => {},
+        drawShockwaves: () => {},
+        updateBullets: () => {},
+        drawBullets: () => {},
+        checkCollisions: () => {},
+        checkExtraLife: () => {}
+      };
   const paletteSystem = (window.FrackingFractaloidPalette && typeof window.FrackingFractaloidPalette.create === 'function')
     ? window.FrackingFractaloidPalette.create({
         paletteModes: FRACTALOID_PALETTE_MODES,
@@ -1289,375 +1345,71 @@
   }
 
   // ============================================================
-  // SAUCER (UFO)
+  // GAMEPLAY SYSTEMS (saucer, particles, bullets, collisions)
   // ============================================================
   function spawnSaucer() {
-    // small saucer more likely as score climbs
-    const isSmall = score > 10000 || Math.random() < Math.min(0.4 + score/30000, 0.7);
-    const cfg = isSmall ? SAUCER_SMALL : SAUCER_LARGE;
-    const fromLeft = Math.random() < 0.5;
-    saucer = {
-      x: fromLeft ? -30 : W + 30,
-      y: rand(60, H - 60),
-      vx: (fromLeft ? 1 : -1) * cfg.speed,
-      vy: 0,
-      r: cfg.r,
-      isSmall,
-      cfg,
-      fireTimer: cfg.fireRate * 0.6,
-      directionTimer: rand(1.5, 3),
-      shapeClass: resolveSaucerFractalClass()
-    };
+    if (!gameplaySystems) return;
+    gameplaySystems.spawnSaucer();
   }
 
   function updateSaucer(dt) {
-    if (!saucer) return;
-    saucer.x += saucer.vx * dt;
-    saucer.y += saucer.vy * dt;
-
-    saucer.directionTimer -= dt;
-    if (saucer.directionTimer <= 0) {
-      // change vertical direction occasionally
-      saucer.vy = randSign() * saucer.cfg.speed * 0.5;
-      saucer.directionTimer = rand(1.2, 2.5);
-    }
-    if (saucer.y < 30) saucer.vy = Math.abs(saucer.vy);
-    if (saucer.y > H - 30) saucer.vy = -Math.abs(saucer.vy);
-
-    // off-screen horizontally => done
-    if (saucer.vx > 0 && saucer.x > W + 40) saucer = null;
-    else if (saucer.vx < 0 && saucer.x < -40) saucer = null;
-    if (!saucer) return;
-
-    saucer.fireTimer -= dt;
-    if (saucer.fireTimer <= 0 && ship && ship.alive) {
-      saucerFire();
-      saucer.fireTimer = saucer.cfg.fireRate;
-    }
-  }
-
-  function saucerFire() {
-    let angle;
-    if (saucer.cfg.accuracy > 0 && ship && ship.alive) {
-      // lead the ship a little
-      const dx = ship.x - saucer.x, dy = ship.y - saucer.y;
-      angle = Math.atan2(dy, dx);
-      // jitter based on accuracy
-      angle += (1 - saucer.cfg.accuracy) * (Math.random() - 0.5) * Math.PI;
-    } else {
-      angle = Math.random() * Math.PI * 2;
-    }
-    saucerBullets.push({
-      x: saucer.x, y: saucer.y,
-      vx: Math.cos(angle) * BULLET_SPEED * 0.85,
-      vy: Math.sin(angle) * BULLET_SPEED * 0.85,
-      life: 1.0,
-      r: 1.5
-    });
-    sfx.saucerFire();
-  }
-
-  function drawKochSegment(x1, y1, x2, y2, depth) {
-    if (depth <= 0) {
-      ctx.lineTo(x2, y2);
-      return;
-    }
-    const dx = (x2 - x1) / 3;
-    const dy = (y2 - y1) / 3;
-    const ax = x1 + dx;
-    const ay = y1 + dy;
-    const bx = x1 + dx * 2;
-    const by = y1 + dy * 2;
-    const px = ax + dx * 0.5 - dy * 0.86602540378;
-    const py = ay + dy * 0.5 + dx * 0.86602540378;
-
-    drawKochSegment(x1, y1, ax, ay, depth - 1);
-    drawKochSegment(ax, ay, px, py, depth - 1);
-    drawKochSegment(px, py, bx, by, depth - 1);
-    drawKochSegment(bx, by, x2, y2, depth - 1);
-  }
-
-  function drawKochSnowflake(radius, depth) {
-    const p1 = { x: 0, y: -radius };
-    const p2 = { x: -radius * 0.866, y: radius * 0.5 };
-    const p3 = { x: radius * 0.866, y: radius * 0.5 };
-
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    drawKochSegment(p1.x, p1.y, p2.x, p2.y, depth);
-    drawKochSegment(p2.x, p2.y, p3.x, p3.y, depth);
-    drawKochSegment(p3.x, p3.y, p1.x, p1.y, depth);
-    ctx.closePath();
-    ctx.stroke();
+    if (!gameplaySystems) return;
+    gameplaySystems.updateSaucer(dt);
   }
 
   function drawSaucer() {
-    if (!saucer) return;
-    ctx.save();
-    ctx.translate(saucer.x, saucer.y);
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    const r = saucer.r;
-    const saucerClass = saucer.shapeClass || 'classic';
-    if (saucerClass === 'sierpinski') {
-      const s = r * 1.08;
-      const depth = saucer.isSmall ? 2 : 3;
-      drawSierpinski(0, -s * 0.84, -s * 0.92, s * 0.72, s * 0.92, s * 0.72, depth);
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.48, r * 0.22);
-      ctx.lineTo(r * 0.48, r * 0.22);
-      ctx.stroke();
-    } else if (saucerClass === 'koch') {
-      const depth = saucer.isSmall ? 1 : 2;
-      drawKochSnowflake(r * 0.94, depth);
-      ctx.beginPath();
-      ctx.arc(0, r * 0.08, r * 0.2, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      // classic vector ufo
-      ctx.beginPath();
-      ctx.moveTo(-r, 0);
-      ctx.lineTo(-r * 0.5, -r * 0.4);
-      ctx.lineTo(r * 0.5, -r * 0.4);
-      ctx.lineTo(r, 0);
-      ctx.lineTo(r * 0.5, r * 0.4);
-      ctx.lineTo(-r * 0.5, r * 0.4);
-      ctx.closePath();
-      ctx.moveTo(-r, 0);
-      ctx.lineTo(r, 0);
-      // dome
-      ctx.moveTo(-r * 0.5, -r * 0.4);
-      ctx.lineTo(-r * 0.25, -r * 0.75);
-      ctx.lineTo(r * 0.25, -r * 0.75);
-      ctx.lineTo(r * 0.5, -r * 0.4);
-      ctx.stroke();
-    }
-    ctx.restore();
+    if (!gameplaySystems) return;
+    gameplaySystems.drawSaucer();
   }
 
-  // ============================================================
-  // PARTICLES (explosions, debris)
-  // ============================================================
   function explode(x, y, count, scale = 1) {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = rand(40, 180) * scale;
-      particles.push({
-        x, y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        life: rand(0.4, 1.0) * scale,
-        maxLife: 1,
-        size: rand(1, 2.5)
-      });
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.explode(x, y, count, scale);
   }
 
   function spawnShockwave(x, y, sourceRadius, seed = 0) {
-    const r0 = Math.max(10, sourceRadius * 0.62);
-    const r1 = r0 + sourceRadius * SHOCKWAVE_RADIUS_GAIN;
-    shockwaves.push({
-      x,
-      y,
-      r0,
-      r1,
-      age: 0,
-      life: SHOCKWAVE_LIFE * rand(0.92, 1.08),
-      phase: Math.random() * Math.PI * 2,
-      seed
-    });
-  }
-
-  function drawShockwaveRing(w, radius, alpha, width, harmonicScale) {
-    const points = 84;
-    ctx.beginPath();
-    for (let i = 0; i <= points; i++) {
-      const t = i / points;
-      const a = t * Math.PI * 2;
-      const jitter = 1 + Math.sin(a * 6 + w.phase) * 0.05 + Math.sin(a * 11 + w.seed * 9) * 0.025;
-      const x = w.x + Math.cos(a) * radius * jitter;
-      const y = w.y + Math.sin(a) * radius * jitter;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.globalAlpha = alpha;
-    ctx.lineWidth = width;
-    ctx.strokeStyle = `hsl(${38 + w.seed * 84}, 92%, ${62 + harmonicScale * 14}%)`;
-    ctx.stroke();
+    if (!gameplaySystems) return;
+    gameplaySystems.spawnShockwave(x, y, sourceRadius, seed);
   }
 
   function updateParticles(dt) {
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.life -= dt;
-      if (p.life <= 0) particles.splice(i, 1);
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.updateParticles(dt);
   }
 
   function updateShockwaves(dt) {
-    for (let i = shockwaves.length - 1; i >= 0; i--) {
-      const w = shockwaves[i];
-      w.age += dt;
-      if (w.age >= w.life) {
-        shockwaves.splice(i, 1);
-      }
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.updateShockwaves(dt);
   }
 
   function drawParticles() {
-    ctx.fillStyle = '#fff';
-    for (const p of particles) {
-      ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
-      ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
+    if (!gameplaySystems) return;
+    gameplaySystems.drawParticles();
   }
 
   function drawShockwaves() {
-    if (shockwaves.length === 0) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const w of shockwaves) {
-      const t = Math.min(1, w.age / w.life);
-      const eased = 1 - Math.pow(1 - t, 2.2);
-      const radius = w.r0 + (w.r1 - w.r0) * eased;
-      const fade = Math.max(0, 1 - t);
-
-      drawShockwaveRing(w, radius, fade * 0.42, SHOCKWAVE_WIDTH, 0.2);
-      drawShockwaveRing(w, radius * 0.74, fade * 0.22, SHOCKWAVE_WIDTH * 0.58, 0.55);
-    }
-    ctx.restore();
-    ctx.globalAlpha = 1;
+    if (!gameplaySystems) return;
+    gameplaySystems.drawShockwaves();
   }
 
-  // ============================================================
-  // BULLETS
-  // ============================================================
   function updateBullets(dt) {
-    for (let i = bullets.length - 1; i >= 0; i--) {
-      const b = bullets[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.life -= dt;
-      // wrap bullets too (classic)
-      if (b.x < 0) b.x += W;
-      if (b.x > W) b.x -= W;
-      if (b.y < 0) b.y += H;
-      if (b.y > H) b.y -= H;
-      if (b.life <= 0) bullets.splice(i, 1);
-    }
-    for (let i = saucerBullets.length - 1; i >= 0; i--) {
-      const b = saucerBullets[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.life -= dt;
-      if (b.x < 0) b.x += W;
-      if (b.x > W) b.x -= W;
-      if (b.y < 0) b.y += H;
-      if (b.y > H) b.y -= H;
-      if (b.life <= 0) saucerBullets.splice(i, 1);
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.updateBullets(dt);
   }
 
   function drawBullets() {
-    ctx.fillStyle = '#fff';
-    for (const b of bullets) ctx.fillRect(b.x - 1.5, b.y - 1.5, 3, 3);
-    for (const b of saucerBullets) {
-      const t = 1 - b.life;
-      ctx.fillStyle = `hsl(${280 + t * 70}, 95%, ${62 - t * 14}%)`;
-      ctx.fillRect(b.x - 1.9, b.y - 1.9, 3.8, 3.8);
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.drawBullets();
   }
 
-  // ============================================================
-  // COLLISIONS
-  // ============================================================
   function checkCollisions() {
-    // bullets vs fractaloids
-    for (let i = bullets.length - 1; i >= 0; i--) {
-      const b = bullets[i];
-      for (let j = fractaloids.length - 1; j >= 0; j--) {
-        const a = fractaloids[j];
-        if (dist2(b, a) < a.r * a.r) {
-          if (maybeEnterFractalDive(a, b)) {
-            bullets.splice(i, 1);
-            break;
-          }
-          bullets.splice(i, 1);
-          const destroyed = damageFractaloid(a, b, true);
-          if (destroyed) fractaloids.splice(j, 1);
-          checkExtraLife();
-          break;
-        }
-      }
-    }
-    // bullets vs saucer
-    if (saucer) {
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        if (dist2(b, saucer) < saucer.r * saucer.r) {
-          bullets.splice(i, 1);
-          score += saucer.cfg.score;
-          explode(saucer.x, saucer.y, 16, 1.0);
-          sfx.bangMedium();
-          saucer = null;
-          checkExtraLife();
-          break;
-        }
-      }
-    }
-    // ship vs fractaloids
-    if (ship && ship.alive && ship.invuln <= 0) {
-      for (const a of fractaloids) {
-        if (dist2(ship, a) < (a.r + ship.r) * (a.r + ship.r)) {
-          const destroyed = damageFractaloid(a, ship, true);
-          if (destroyed) fractaloids.splice(fractaloids.indexOf(a), 1);
-          killShip();
-          return;
-        }
-      }
-      // ship vs saucer
-      if (saucer && dist2(ship, saucer) < (saucer.r + ship.r) * (saucer.r + ship.r)) {
-        explode(saucer.x, saucer.y, 16, 1.0);
-        sfx.bangMedium();
-        saucer = null;
-        killShip();
-        return;
-      }
-      // ship vs saucer bullets
-      for (let i = saucerBullets.length - 1; i >= 0; i--) {
-        const b = saucerBullets[i];
-        if (dist2(ship, b) < (ship.r + b.r) * (ship.r + b.r)) {
-          saucerBullets.splice(i, 1);
-          killShip();
-          return;
-        }
-      }
-    }
-    // saucer bullets vs fractaloids (saucer can break rocks too)
-    for (let i = saucerBullets.length - 1; i >= 0; i--) {
-      const b = saucerBullets[i];
-      for (let j = fractaloids.length - 1; j >= 0; j--) {
-        const a = fractaloids[j];
-        if (dist2(b, a) < a.r * a.r) {
-          saucerBullets.splice(i, 1);
-          const destroyed = damageFractaloid(a, b, false);
-          if (destroyed) fractaloids.splice(j, 1);
-          break;
-        }
-      }
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.checkCollisions();
   }
 
   function checkExtraLife() {
-    if (score >= nextExtraLife) {
-      lives++;
-      nextExtraLife += 10000;
-      sfx.extraLife();
-    }
+    if (!gameplaySystems) return;
+    gameplaySystems.checkExtraLife();
   }
 
   // ============================================================
@@ -1706,27 +1458,77 @@
     document.getElementById('hud').classList.add('hidden');
   }
 
-  function respawnShip() {
-    // wait until center is clear-ish
-    const center = { x: W/2, y: H/2, r: 60 };
-    let clear = true;
+  function isRespawnSpotSafe(x, y, safeR) {
+    const probe = { x, y };
     for (const a of fractaloids) {
-      if (dist2(center, a) < (a.r + center.r) * (a.r + center.r)) { clear = false; break; }
+      const rr = (a.r + safeR);
+      if (dist2(probe, a) < rr * rr) return false;
     }
-    if (saucer && dist2(center, saucer) < (saucer.r + center.r) * (saucer.r + center.r)) clear = false;
-    if (clear) {
-      for (const b of saucerBullets) {
-        const br = b.r || 2;
-        if (dist2(center, b) < (center.r + br) * (center.r + br)) {
-          clear = false;
-          break;
+    if (saucer) {
+      const rr = (saucer.r + safeR);
+      if (dist2(probe, saucer) < rr * rr) return false;
+    }
+    for (const b of saucerBullets) {
+      const br = b.r || 2;
+      const rr = (br + safeR);
+      if (dist2(probe, b) < rr * rr) return false;
+    }
+    return true;
+  }
+
+  function findRespawnSpot() {
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const cycleComplete = hasCompletedFractaloidCycle(wave);
+    const waveProgress = cycleComplete
+      ? Math.max(0, wave - FRACTALOID_CLASS_SEQUENCE.length)
+      : Math.max(0, wave - 6);
+    const relaxT = clamp(waveProgress / 24, 0, 1);
+    const strictR = cycleComplete ? 62 : 66;
+    const minR = cycleComplete ? 34 : 50;
+    const safeR = strictR - (strictR - minR) * relaxT;
+
+    if (isRespawnSpotSafe(cx, cy, safeR)) {
+      return { x: cx, y: cy, relaxed: false };
+    }
+
+    const step = Math.max(18, safeR * 0.52);
+    const maxRadius = Math.hypot(W, H) * 0.52;
+    const rings = Math.max(5, Math.ceil(maxRadius / step));
+    const edgeMargin = Math.max(24, safeR * 0.64);
+
+    for (let ring = 1; ring <= rings; ring++) {
+      const radius = ring * step;
+      const samples = Math.max(12, Math.ceil((Math.PI * 2 * radius) / Math.max(16, step * 0.9)));
+      const phase = ring * 0.37;
+      for (let i = 0; i < samples; i++) {
+        const a = phase + (i / samples) * Math.PI * 2;
+        const x = cx + Math.cos(a) * radius;
+        const y = cy + Math.sin(a) * radius;
+        if (x < edgeMargin || x > W - edgeMargin || y < edgeMargin || y > H - edgeMargin) continue;
+        if (isRespawnSpotSafe(x, y, safeR)) {
+          return { x, y, relaxed: false };
+        }
+        if (cycleComplete && ring > rings * 0.55) {
+          const relaxedR = Math.max(minR * 0.82, safeR * 0.82);
+          if (isRespawnSpotSafe(x, y, relaxedR)) {
+            return { x, y, relaxed: true };
+          }
         }
       }
     }
-    if (clear) {
-      ship = makeShip();
-      state = 'playing';
-    }
+
+    return null;
+  }
+
+  function respawnShip() {
+    const spot = findRespawnSpot();
+    if (!spot) return;
+    ship = makeShip();
+    ship.x = spot.x;
+    ship.y = spot.y;
+    if (spot.relaxed) ship.invuln = Math.max(ship.invuln, 3.2);
+    state = 'playing';
   }
 
   renderBootIssues();

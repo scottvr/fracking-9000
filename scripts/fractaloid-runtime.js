@@ -118,7 +118,8 @@
       const width = opts.width || 0;
       const height = opts.height || 0;
       const baseDisplayR = Math.max(target.r, target.baseR * 2.2);
-      const maxDisplayR = Math.min(Math.min(width, height) * 0.43, target.baseR * 4.8);
+      // Push dive target to near full-screen so keyboard zoom has room to reveal structure.
+      const screenFillR = Math.max(Math.min(width, height) * 0.58, Math.hypot(width, height) * 0.52);
       dive = {
         target,
         hitPoint: opts.hitPoint || null,
@@ -127,7 +128,7 @@
         zoom: clampDiveZoom(target.fzoom * 0.92),
         panX: 0,
         panY: 0,
-        displayR: Math.max(baseDisplayR, maxDisplayR),
+        displayR: Math.max(baseDisplayR, screenFillR),
         age: 0
       };
       target.vx = 0;
@@ -217,7 +218,7 @@
       ctx.font = '16px "VT323", monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText('Fractal Dive: arrows pan • Q/E zoom • wheel zoom • ESC return', 24, height - 98);
+      ctx.fillText('Fractal Dive: arrows pan • -/= zoom • wheel zoom • ESC return', 24, height - 98);
       ctx.fillStyle = '#8ebdff';
       ctx.fillText(`Auto every ${autoDiveWaveInterval} waves (random class) • or Alt/Ctrl + Fire on final kill`, 24, height - 74);
       ctx.restore();
