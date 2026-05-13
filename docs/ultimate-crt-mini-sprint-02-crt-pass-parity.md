@@ -1,6 +1,6 @@
 # Ultimate CRT Mini-Sprint 02: CRT Pass Parity
 
-Feature branch: `feature/ultimate_crt`  
+Feature branch: `feature/glcrtjst`  
 Status: `planning ready`  
 Entry criteria: Mini-Sprint 01 complete
 

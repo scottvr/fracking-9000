@@ -1,6 +1,6 @@
 # Ultimate CRT Mini-Sprint 03: Bloom, Persistence, and Quality Tuning
 
-Feature branch: `feature/ultimate_crt`  
+Feature branch: `feature/glcrtjst`  
 Status: `planning ready`  
 Entry criteria: Mini-Sprint 02 complete
 

@@ -1,6 +1,6 @@
 # Ultimate CRT Mini-Sprint 04: HUD and Interstitial Unification
 
-Feature branch: `feature/ultimate_crt`  
+Feature branch: `feature/glcrtjst`  
 Status: `planning ready`  
 Entry criteria: Mini-Sprint 03 complete
 

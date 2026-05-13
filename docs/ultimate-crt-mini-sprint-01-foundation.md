@@ -1,6 +1,6 @@
 # Ultimate CRT Mini-Sprint 01: Foundation
 
-Feature branch: `feature/ultimate_crt`  
+Feature branch: `feature/glcrtjs`  
 Status: `planning ready`
 
 ## Locked Decisions
