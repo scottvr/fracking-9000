@@ -640,7 +640,7 @@
     : { x: 1.1, y: 0.45, w: 5.6, h: 5.6 };
   const SHIP_ICON_STROKE_WIDTH = shipIconAsset && typeof shipIconAsset.strokeWidth === 'number'
     ? shipIconAsset.strokeWidth
-    : 0.19;
+    : 0.13;
   let shipIconPath = null;
   if (typeof Path2D === 'function' && shipIconAsset && typeof shipIconAsset.pathD === 'string') {
     try {
@@ -1144,7 +1144,7 @@
       return;
     }
 
-    const scale = (sz * 2.24) / SHIP_ICON_VIEWBOX.w;
+    const scale = (sz * 2.00) / SHIP_ICON_VIEWBOX.w;
     const cx = SHIP_ICON_VIEWBOX.x + SHIP_ICON_VIEWBOX.w * 0.5;
     const cy = SHIP_ICON_VIEWBOX.y + SHIP_ICON_VIEWBOX.h * 0.5;
 
@@ -1158,9 +1158,9 @@
     ctx.lineStyle = "#fff"
     strokeWithVectorGlow(ctx, () => {}, {
       baseWidth: SHIP_ICON_STROKE_WIDTH,
-      haloWidthMul: 0.3,
-      haloAlpha: 0.8,
-      blur: 0.5,
+      haloWidthMul: 0.01,
+      haloAlpha: 0.5,
+      blur: 0.2,
       path: shipIconPath
     });
     ctx.restore();
