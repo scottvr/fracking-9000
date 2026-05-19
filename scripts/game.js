@@ -338,7 +338,93 @@
     });
   }
 
+  function bindOverlayStartFallback() {
+    const overlayConfigs = [
+      { id: 'title-screen', fullscreenButtonId: 'fullscreen-btn', state: 'title' },
+      { id: 'gameover-screen', fullscreenButtonId: 'fullscreen-btn-gameover', state: 'gameover' }
+    ];
+    const CLICK_SUPPRESS_AFTER_TOUCH_MS = 700;
+    let lastTouchTriggerMs = -Infinity;
+
+    const isWithin = (target, root) => {
+      if (!target || !root) return false;
+      let node = target;
+      while (node) {
+        if (node === root) return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    for (const cfg of overlayConfigs) {
+      const overlay = document.getElementById(cfg.id);
+      const fullscreenBtn = document.getElementById(cfg.fullscreenButtonId);
+      if (!overlay) continue;
+
+      const maybeStart = (e) => {
+        if (state !== cfg.state || bootBlocked) return;
+        const target = e ? e.target : null;
+        if (isWithin(target, fullscreenBtn)) return;
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        startGame();
+      };
+
+      overlay.addEventListener('touchstart', (e) => {
+        lastTouchTriggerMs = performance.now();
+        maybeStart(e);
+      }, { passive: false });
+
+      overlay.addEventListener('click', (e) => {
+        if (performance.now() - lastTouchTriggerMs < CLICK_SUPPRESS_AFTER_TOUCH_MS) {
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          return;
+        }
+        maybeStart(e);
+      });
+    }
+  }
+
+  function bindDocumentStartCaptureFallback() {
+    if (!isMobile) return;
+    const titleScreen = document.getElementById('title-screen');
+    const gameoverScreen = document.getElementById('gameover-screen');
+    const fullscreenTitle = document.getElementById('fullscreen-btn');
+    const fullscreenGameover = document.getElementById('fullscreen-btn-gameover');
+    if (!titleScreen || !gameoverScreen) return;
+
+    const isWithin = (target, root) => {
+      if (!target || !root) return false;
+      let node = target;
+      while (node) {
+        if (node === root) return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const isWithinAny = (target, roots) => {
+      for (const root of roots) {
+        if (isWithin(target, root)) return true;
+      }
+      return false;
+    };
+
+    const onCaptureTap = (e) => {
+      if (bootBlocked) return;
+      const inTitle = state === 'title' && !titleScreen.classList.contains('hidden');
+      const inGameover = state === 'gameover' && !gameoverScreen.classList.contains('hidden');
+      if (!inTitle && !inGameover) return;
+      const target = e ? e.target : null;
+      if (isWithinAny(target, [fullscreenTitle, fullscreenGameover])) return;
+      startGame();
+    };
+
+    document.addEventListener('touchstart', onCaptureTap, { capture: true, passive: true });
+    document.addEventListener('click', onCaptureTap, { capture: true });
+  }
+
   function bindFullscreenButtons() {
+    if (!canToggleFullscreen()) return;
     const buttonIds = ['fullscreen-btn', 'fullscreen-btn-gameover'];
     for (const id of buttonIds) {
       const btn = document.getElementById(id);
@@ -371,10 +457,6 @@
       pendingFullscreenQueryAction = 'none';
     }
     return ok;
-  }
-
-  if (!canToggleFullscreen()) {
-    noteBootWarning('Fullscreen API unavailable in this browser; use browser-level fullscreen if available.');
   }
 
   const onFullscreenChange = () => {
@@ -875,9 +957,9 @@
   const SHIP_MAX_SPEED = 666;
   const BULLET_SPEED = 466;
   const BULLET_LIFE = 0.85;
-  const MAX_BULLETS = 16; // power-of-two ammo ceiling
+  const MAX_BULLETS = 8; // power-of-two ammo ceiling
   const FIRE_COOLDOWN_BASE = 0.0275;
-  const FIRE_PATTERN = [ 8, 4, 2, 2, 1 ];
+  const FIRE_PATTERN = [ 8, 4, 2, 2, 1, 8 ];
   const SHIP_FRACTAL_CLASS = 'mandelbrot_outline'; // 'sierpinski' | 'mandelbrot_outline'
   const SHIP_FRACTAL_CLASSES = ['sierpinski', 'mandelbrot_outline'];
   const FRACTALOID_CLASS = 'cycle'; // 'cycle' | 'tau' | 'magnet' | 'buffalo' | 'tricorn' | 'julia' | 'mandelbrot'
@@ -2136,8 +2218,14 @@
   // GAME FLOW
   // ============================================================
   function startGame() {
-    if (bootBlocked) return;
-    void applyFullscreenQueryAction();
+    if (bootBlocked) {
+      console.warn('[Start blocked] Critical boot issues prevent gameplay startup.', bootIssues.critical);
+      return;
+    }
+    // Keep URL fullscreen launch behavior first-class on desktop/tablet.
+    // On iPhone-class touch browsers, avoid coupling start flow to fullscreen
+    // request timing because Safari may reject or stall those transitions.
+    if (!isMobile) void applyFullscreenQueryAction();
     ensureAudio();
     score = 0;
     lives = 6;
@@ -2259,6 +2347,18 @@
   updateFullscreenUi();
   bindTapAction(document.getElementById('start-btn'), startGame);
   bindTapAction(document.getElementById('restart-btn'), startGame);
+  if (isMobile) bindOverlayStartFallback();
+  bindDocumentStartCaptureFallback();
+
+  window.frackingDebug = Object.assign(window.frackingDebug || {}, {
+    startGame,
+    getState: () => state,
+    isBootBlocked: () => bootBlocked,
+    getBootIssues: () => ({
+      warnings: bootIssues.warnings.slice(),
+      critical: bootIssues.critical.slice()
+    })
+  });
 
   // ============================================================
   // HUD
