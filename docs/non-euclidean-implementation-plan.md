@@ -61,6 +61,11 @@ Deliverable:
 - Apply inverse movement to universe entities.
 - Replace/disable wrap behavior for this mode with far-field culling.
 
+Deliverable:
+- Ship remains anchored at disk center throughout non-Euclidean play.
+- Player thrust translates the universe in the opposite direction (relative-motion semantics).
+- Wraparound is disabled for non-Euclidean updates and replaced by far-field despawn/culling.
+
 ### Slice 5: Geodesic UX and Aiming Feel
 - Improve projectile readability (arc trails, lead cues, optional teaching prompts).
 - Tune handling so aiming remains challenging but learnable.

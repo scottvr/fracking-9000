@@ -1100,6 +1100,7 @@
   const NON_EUCLIDEAN_MAX_DURATION = 48;
   const NON_EUCLIDEAN_DISK_FILL = 0.46;
   const NON_EUCLIDEAN_CURVATURE_MUL = 1.0;
+  const NON_EUCLIDEAN_FAR_FIELD_RADIUS_MUL = 8.0;
   const nonEuclideanRuntime = (window.FrackingNonEuclideanRuntime && typeof window.FrackingNonEuclideanRuntime.create === 'function')
     ? window.FrackingNonEuclideanRuntime.create({
         geometry: nonEuclideanGeometry,
@@ -1552,27 +1553,37 @@
 
   function enterNonEuclideanMode(opts = null) {
     const options = opts || {};
+    const centerX = W * 0.5;
+    const centerY = H * 0.5;
     const entered = nonEuclideanRuntime.enter({
       wave: Number.isFinite(options.wave) ? options.wave : wave,
       reason: options.reason,
       durationSec: options.durationSec,
-      originX: Number.isFinite(options.originX) ? options.originX : W * 0.5,
-      originY: Number.isFinite(options.originY) ? options.originY : H * 0.5
+      originX: centerX,
+      originY: centerY
     });
-    if (entered) state = 'nonEuclidean';
+    if (entered) {
+      state = 'nonEuclidean';
+      if (ship && ship.alive) anchorShipToNonEuclideanCenter(ship);
+    }
     return entered;
   }
 
   function triggerNonEuclideanFromSaucerHit(opts = null) {
     const options = opts || {};
+    const centerX = W * 0.5;
+    const centerY = H * 0.5;
     const triggered = nonEuclideanRuntime.triggerSaucerHit({
       wave,
       reason: options.reason,
       durationSec: options.durationSec,
-      originX: Number.isFinite(options.originX) ? options.originX : W * 0.5,
-      originY: Number.isFinite(options.originY) ? options.originY : H * 0.5
+      originX: centerX,
+      originY: centerY
     });
-    if (triggered) state = 'nonEuclidean';
+    if (triggered) {
+      state = 'nonEuclidean';
+      if (ship && ship.alive) anchorShipToNonEuclideanCenter(ship);
+    }
     return triggered;
   }
 
@@ -1593,6 +1604,82 @@
       timeSec,
       strokeWithVectorGlow
     });
+  }
+
+  function translateUniverse(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    if (Math.abs(dx) + Math.abs(dy) < 1e-8) return;
+
+    for (const a of fractaloids) {
+      a.x += dx;
+      a.y += dy;
+    }
+    for (const b of bullets) {
+      b.x += dx;
+      b.y += dy;
+      if (Number.isFinite(b.prevX)) b.prevX += dx;
+      if (Number.isFinite(b.prevY)) b.prevY += dy;
+    }
+    for (const b of saucerBullets) {
+      b.x += dx;
+      b.y += dy;
+      if (Number.isFinite(b.prevX)) b.prevX += dx;
+      if (Number.isFinite(b.prevY)) b.prevY += dy;
+    }
+    for (const p of particles) {
+      p.x += dx;
+      p.y += dy;
+    }
+    for (const wv of shockwaves) {
+      wv.x += dx;
+      wv.y += dy;
+    }
+    if (saucer) {
+      saucer.x += dx;
+      saucer.y += dy;
+    }
+  }
+
+  function anchorShipToNonEuclideanCenter(s) {
+    if (!s) return;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const shiftX = cx - s.x;
+    const shiftY = cy - s.y;
+    if (Math.abs(shiftX) + Math.abs(shiftY) > 1e-7) {
+      translateUniverse(shiftX, shiftY);
+    }
+    s.x = cx;
+    s.y = cy;
+  }
+
+  function isOutsideNonEuclideanFarField(obj, pad = 0) {
+    if (!obj) return false;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const rr = Math.max(24, Math.max(W, H) * NON_EUCLIDEAN_FAR_FIELD_RADIUS_MUL + Math.max(0, pad));
+    const dx = (Number.isFinite(obj.x) ? obj.x : cx) - cx;
+    const dy = (Number.isFinite(obj.y) ? obj.y : cy) - cy;
+    return (dx * dx + dy * dy) > rr * rr;
+  }
+
+  function cullNonEuclideanFarField() {
+    if (!hasNonEuclideanMode()) return;
+    for (let i = fractaloids.length - 1; i >= 0; i--) {
+      const a = fractaloids[i];
+      if (isOutsideNonEuclideanFarField(a, (a.r || 0) + 260)) fractaloids.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      if (isOutsideNonEuclideanFarField(p, 120)) particles.splice(i, 1);
+    }
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const wv = shockwaves[i];
+      if (isOutsideNonEuclideanFarField(wv, (wv.r1 || 0) + 200)) shockwaves.splice(i, 1);
+    }
+    if (saucer && isOutsideNonEuclideanFarField(saucer, (saucer.r || 0) + 260)) {
+      saucer = null;
+    }
   }
 
 
@@ -1779,6 +1866,8 @@
   function updateShip(s, dt) {
     if (!s.alive) return;
     const intents = inputFeelSystem.getIntents();
+    const prevX = s.x;
+    const prevY = s.y;
     if (s.invuln > 0) s.invuln -= dt;
 
     if (keys.left) s.angle -= SHIP_TURN * dt;
@@ -1804,7 +1893,18 @@
 
     s.x += s.vx * dt;
     s.y += s.vy * dt;
-    wrap(s);
+    if (hasNonEuclideanMode()) {
+      const dx = s.x - prevX;
+      const dy = s.y - prevY;
+      if (Math.abs(dx) + Math.abs(dy) > 1e-8) {
+        translateUniverse(-dx, -dy);
+      }
+      s.x = prevX;
+      s.y = prevY;
+      anchorShipToNonEuclideanCenter(s);
+    } else {
+      wrap(s);
+    }
 
     s.fireTimer -= dt;
     if (!intents.fire && s.fireTimer <= FIRE_COOLDOWN_BASE) {
@@ -1840,8 +1940,17 @@
       killShip();
       return;
     }
-    s.x = rand(40, W-40);
-    s.y = rand(40, H-40);
+    const targetX = rand(40, W - 40);
+    const targetY = rand(40, H - 40);
+    if (hasNonEuclideanMode()) {
+      const dx = s.x - targetX;
+      const dy = s.y - targetY;
+      translateUniverse(dx, dy);
+      anchorShipToNonEuclideanCenter(s);
+    } else {
+      s.x = targetX;
+      s.y = targetY;
+    }
     s.vx = 0; s.vy = 0;
     s.invuln = 0.5;
   }
@@ -2205,7 +2314,8 @@
 
   function updateFractaloid(a, dt) {
     if (!fractaloidRuntimeSystem) return;
-    fractaloidRuntimeSystem.updateFractaloid(a, dt, { wrap, isJuliaMode, fract });
+    const wrapFn = hasNonEuclideanMode() ? (() => {}) : wrap;
+    fractaloidRuntimeSystem.updateFractaloid(a, dt, { wrap: wrapFn, isJuliaMode, fract });
   }
 
   function clampDiveZoom(v) {
@@ -2461,6 +2571,7 @@
         originY: H * 0.5
       })) {
       state = 'nonEuclidean';
+      if (ship && ship.alive) anchorShipToNonEuclideanCenter(ship);
     }
     saucerTimer = Math.max(8, rand(15, 25) / Math.max(0.68, wavePace.saucerCadenceMul || 1));
   }
@@ -2711,6 +2822,9 @@
       updateBullets(dt);
       updateParticles(dt);
       updateShockwaves(dt);
+      if (state === 'nonEuclidean') {
+        cullNonEuclideanFarField();
+      }
 
       if (state === 'playing' || state === 'nonEuclidean') checkCollisions();
 
