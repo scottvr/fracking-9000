@@ -52,6 +52,10 @@ Deliverable:
 - Create dedicated runtime module (`non-euclidean-runtime.js`) to own mode lifecycle, scoring hooks, and timers.
 - Reduce `game.js` orchestration burden.
 
+Deliverable:
+- `scripts/non-euclidean-runtime.js` owns non-Euclidean session lifecycle, forced-start handling, auto-entry checks, and overlay timing.
+- `game.js` uses runtime-backed wrappers/callbacks rather than managing raw non-Euclidean session objects directly.
+
 ### Slice 4: Anchored-Ship Semantics
 - Keep ship centered in disk.
 - Apply inverse movement to universe entities.
