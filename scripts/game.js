@@ -19,6 +19,9 @@
   if (!(window.FrackingInput && typeof window.FrackingInput.create === 'function')) {
     noteBootCritical('Input module missing; controls are unavailable.');
   }
+  if (!(window.FrackingNonEuclideanGeometry && typeof window.FrackingNonEuclideanGeometry.create === 'function')) {
+    noteBootWarning('Non-Euclidean geometry module missing; non-Euclidean mode disabled.');
+  }
   if (!(window.FrackingFractaloidPalette && typeof window.FrackingFractaloidPalette.create === 'function')) {
     noteBootWarning('Palette module missing; using simplified palette fallback.');
   }
@@ -162,6 +165,39 @@
     if (fullscreenQueryRaw === 'toggle') return 'toggle';
     console.warn(`[Launch options] Unknown fullscreen value "${fullscreenQueryRaw}". Valid values: 1|0|toggle.`);
     return 'none';
+  })();
+  const saucerClassQueryRaw = (urlParams.get('saucer_class') || urlParams.get('saucerClass') || '').trim().toLowerCase();
+  const SAUCER_CLASS_QUERY = (() => {
+    if (!saucerClassQueryRaw) return '';
+    const valid = ['cycle', 'classic', 'sierpinski', 'koch', 'pseudosphere'];
+    if (valid.includes(saucerClassQueryRaw)) return saucerClassQueryRaw;
+    console.warn(`[Launch options] Unknown saucer_class value "${saucerClassQueryRaw}". Valid values: cycle|classic|sierpinski|koch|pseudosphere.`);
+    return '';
+  })();
+  const nonEuclideanQueryRaw = (urlParams.get('non_euclidean') || urlParams.get('nonEuclidean') || '').trim();
+  const nonEuclideanQueryParsed = Number(nonEuclideanQueryRaw);
+  const NON_EUCLIDEAN_FORCED_DURATION_SEC = (() => {
+    if (!nonEuclideanQueryRaw) return 0;
+    if (!Number.isFinite(nonEuclideanQueryParsed) || nonEuclideanQueryParsed <= 0) {
+      console.warn(`[Launch options] Invalid non_euclidean "${nonEuclideanQueryRaw}". Expected positive seconds (for example: non_euclidean=20).`);
+      return 0;
+    }
+    const rounded = Math.round(nonEuclideanQueryParsed);
+    const clamped = Math.max(1, Math.min(600, rounded));
+    if (clamped !== rounded) {
+      console.warn(`[Launch options] non_euclidean "${nonEuclideanQueryParsed}" clamped to "${clamped}" seconds.`);
+    }
+    return clamped;
+  })();
+  const nonEuclideanEveryQueryRaw = (urlParams.get('non_euclidean_every') || urlParams.get('nonEuclideanEvery') || '').trim();
+  const nonEuclideanEveryQueryParsed = Number(nonEuclideanEveryQueryRaw);
+  const NON_EUCLIDEAN_CYCLE_MULTIPLIER = (() => {
+    if (!nonEuclideanEveryQueryRaw) return 2;
+    if (!Number.isFinite(nonEuclideanEveryQueryParsed) || nonEuclideanEveryQueryParsed <= 0) {
+      console.warn(`[Launch options] Invalid non_euclidean_every "${nonEuclideanEveryQueryRaw}". Using default "2".`);
+      return 2;
+    }
+    return Math.max(1, Math.min(12, Math.round(nonEuclideanEveryQueryParsed)));
   })();
   const ARCADE_WIDTH = ARCADE_RES_PRESETS[arcadeResKey].w;
   const ARCADE_HEIGHT = ARCADE_RES_PRESETS[arcadeResKey].h;
@@ -856,7 +892,7 @@
   // ============================================================
   // GAME STATE
   // ============================================================
-  let state = 'title'; // title | playing | dying | wavebreak | gameover | fractaldive
+  let state = 'title'; // title | playing | nonEuclidean | dying | wavebreak | gameover | fractaldive
   let score = 0;
   let lives = 9;
   let wave = 1;
@@ -879,7 +915,9 @@
     ? window.FrackingPerfMetrics.create({
         overlayVisible: perfOverlayEnabledByQuery,
         metaProvider: () => ({
-          geometryMode: IS_NATIVE_RENDER ? 'locked-native' : 'fixed-world+scaled-display',
+          geometryMode: state === 'nonEuclidean'
+            ? 'poincare-render+euclidean-logic'
+            : (IS_NATIVE_RENDER ? 'locked-native' : 'fixed-world+scaled-display'),
           mode: IS_NATIVE_RENDER ? 'native' : 'arcade_640',
           scaleMode: IS_NATIVE_RENDER ? 'native' : ARCADE_SCALE_MODE,
           glowQuality: ACTIVE_GLOW_QUALITY,
@@ -947,6 +985,13 @@
         compute: () => [],
         draw: () => {}
       };
+  const nonEuclideanGeometry = (window.FrackingNonEuclideanGeometry && typeof window.FrackingNonEuclideanGeometry.create === 'function')
+    ? window.FrackingNonEuclideanGeometry.create({
+        diskFillDefault: 0.46,
+        curvatureMulDefault: 1.0,
+        minScale: 0.025
+      })
+    : null;
   let wavePace = { spawnMul: 1, speedMul: 1, saucerCadenceMul: 1 };
 
   // Tunable constants (classic-ish)
@@ -1008,8 +1053,8 @@
   const FRACTALOID_ENHANCED_LIFTMIX = false; // set true to re-enable luma-lift rescue in enhanced mode
   const FRACTALOID_CHROMA_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 1.0 : 0.1; // rescue boosts are enhanced-only
   const FRACTALOID_NEON_TWEAK = FRACTALOID_COLORIZER_MODE === 'enhanced' ? 1.0 : 0.1; // boosted glow path is enhanced-only (temporaraily enabled in classic mode deliberately for testing.)
-  const SAUCER_FRACTAL_CLASS = 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch'
-  const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch'];
+  const SAUCER_FRACTAL_CLASS = SAUCER_CLASS_QUERY || 'cycle'; // 'cycle' | 'classic' | 'sierpinski' | 'koch' | 'pseudosphere'
+  const SAUCER_FRACTAL_CLASSES = ['classic', 'sierpinski', 'koch', 'pseudosphere'];
   const shipIconAsset = window.FrackingShipIcon || null;
   const SHIP_ICON_VIEWBOX = shipIconAsset && shipIconAsset.viewBox
     ? shipIconAsset.viewBox
@@ -1048,6 +1093,52 @@
   const FRACTAL_DIVE_ZOOM_STEP_OUT = 1.14;
   const FRACTAL_DIVE_MIN_ZOOM = 1e-9;
   const FRACTAL_DIVE_MAX_ZOOM = 12.0;
+  const NON_EUCLIDEAN_ENABLED = true;
+  const NON_EUCLIDEAN_DEFAULT_DURATION = 24;
+  const NON_EUCLIDEAN_SAUCER_HIT_DURATION = 19;
+  const NON_EUCLIDEAN_SAUCER_HIT_EXTEND = 10;
+  const NON_EUCLIDEAN_MAX_DURATION = 48;
+  const NON_EUCLIDEAN_DISK_FILL = 0.46;
+  const NON_EUCLIDEAN_CURVATURE_MUL = 1.0;
+  const NON_EUCLIDEAN_FAR_FIELD_RADIUS_MUL = 8.0;
+  const NON_EUCLIDEAN_GUIDE_DT = 0.09;
+  const NON_EUCLIDEAN_GUIDE_STEPS = 11;
+  const NON_EUCLIDEAN_LEAD_TIME_FRACTALOID = 0.68;
+  const NON_EUCLIDEAN_LEAD_TIME_SAUCER = 0.56;
+  const nonEuclideanRuntime = (window.FrackingNonEuclideanRuntime && typeof window.FrackingNonEuclideanRuntime.create === 'function')
+    ? window.FrackingNonEuclideanRuntime.create({
+        geometry: nonEuclideanGeometry,
+        enabled: NON_EUCLIDEAN_ENABLED,
+        defaultDuration: NON_EUCLIDEAN_DEFAULT_DURATION,
+        saucerHitDuration: NON_EUCLIDEAN_SAUCER_HIT_DURATION,
+        saucerHitExtend: NON_EUCLIDEAN_SAUCER_HIT_EXTEND,
+        maxDuration: NON_EUCLIDEAN_MAX_DURATION,
+        forcedDurationSec: NON_EUCLIDEAN_FORCED_DURATION_SEC,
+        diskFill: NON_EUCLIDEAN_DISK_FILL,
+        curvatureMul: NON_EUCLIDEAN_CURVATURE_MUL,
+        cycleMultiplier: NON_EUCLIDEAN_CYCLE_MULTIPLIER,
+        autoBaseCycleInterval: FRACTAL_DIVE_AUTO_WAVE_INTERVAL,
+        onUiActiveChange: (active) => setNonEuclideanUiActive(active)
+      })
+    : {
+        isReady: () => false,
+        isActive: () => false,
+        cycleIntervalWaves: () => 1,
+        shouldAutoEnter: () => false,
+        resolveView: () => null,
+        projectPoint: (x, y, radius = 0) => ({ x, y, scale: 1, insideDisk: true, hidden: false, radius: Math.max(0, radius) }),
+        projectRadius: (radius) => Math.max(0, radius),
+        projectEntity: (entity) => (entity ? Object.assign({}, entity) : null),
+        enter: () => false,
+        triggerSaucerHit: () => false,
+        exit: () => false,
+        clear: () => false,
+        tick: () => ({ expired: false, remaining: 0 }),
+        resetForRun: () => {},
+        startForcedIfPending: () => false,
+        hasPendingForce: () => false,
+        drawOverlay: () => false
+      };
   fractaloidRuntimeSystem = (window.FrackingFractaloidRuntime && typeof window.FrackingFractaloidRuntime.create === 'function')
     ? window.FrackingFractaloidRuntime.create({
         diveZoomStepIn: FRACTAL_DIVE_ZOOM_STEP_IN,
@@ -1145,6 +1236,10 @@
         killShip,
         resolveSaucerFractalClass,
         drawSierpinski,
+        isNonEuclideanActive: () => hasNonEuclideanMode(),
+        projectPointForRender: (x, y, radius = 0) => projectNonEuclideanPoint(x, y, radius),
+        projectRadiusForRender: (radius, scale = 1) => projectNonEuclideanRadius(radius, scale),
+        triggerNonEuclideanFromSaucerHit: (opts = null) => triggerNonEuclideanFromSaucerHit(opts),
         sfx,
         SAUCER_LARGE,
         SAUCER_SMALL,
@@ -1355,7 +1450,10 @@
       return SAUCER_FRACTAL_CLASS;
     }
     if (SAUCER_FRACTAL_CLASS === 'cycle') {
-      return Math.random() < 0.5 ? 'sierpinski' : 'koch';
+      const warpGate = wave >= 6 ? Math.min(0.34, 0.12 + (wave - 6) * 0.015) : 0;
+      const roll = Math.random();
+      if (roll < warpGate) return 'pseudosphere';
+      return roll < (0.5 + warpGate * 0.5) ? 'sierpinski' : 'koch';
     }
     return 'classic';
   }
@@ -1421,6 +1519,338 @@
       vx: (nx / mag) * targetSpeed,
       vy: (ny / mag) * targetSpeed
     };
+  }
+
+  function hasNonEuclideanMode() {
+    return state === 'nonEuclidean' && nonEuclideanRuntime.isActive();
+  }
+
+  function shouldAutoEnterNonEuclidean(nextWave) {
+    return nonEuclideanRuntime.shouldAutoEnter(nextWave);
+  }
+
+  function setNonEuclideanUiActive(active) {
+    document.body.classList.toggle('non-euclidean-active', !!active);
+  }
+
+  function currentNonEuclideanView() {
+    return nonEuclideanRuntime.resolveView({
+      width: W,
+      height: H,
+      centerX: W * 0.5,
+      centerY: H * 0.5
+    });
+  }
+
+  function projectNonEuclideanPoint(x, y, radius = 0) {
+    return nonEuclideanRuntime.projectPoint(x, y, radius, {
+      width: W,
+      height: H,
+      centerX: W * 0.5,
+      centerY: H * 0.5
+    });
+  }
+
+  function projectNonEuclideanRadius(radius, scale = 1) {
+    return nonEuclideanRuntime.projectRadius(radius, scale);
+  }
+
+  function enterNonEuclideanMode(opts = null) {
+    const options = opts || {};
+    const centerX = W * 0.5;
+    const centerY = H * 0.5;
+    const entered = nonEuclideanRuntime.enter({
+      wave: Number.isFinite(options.wave) ? options.wave : wave,
+      reason: options.reason,
+      durationSec: options.durationSec,
+      originX: centerX,
+      originY: centerY
+    });
+    if (entered) {
+      state = 'nonEuclidean';
+      if (ship && ship.alive) anchorShipToNonEuclideanCenter(ship);
+    }
+    return entered;
+  }
+
+  function triggerNonEuclideanFromSaucerHit(opts = null) {
+    const options = opts || {};
+    const centerX = W * 0.5;
+    const centerY = H * 0.5;
+    const triggered = nonEuclideanRuntime.triggerSaucerHit({
+      wave,
+      reason: options.reason,
+      durationSec: options.durationSec,
+      originX: centerX,
+      originY: centerY
+    });
+    if (triggered) {
+      state = 'nonEuclidean';
+      if (ship && ship.alive) anchorShipToNonEuclideanCenter(ship);
+    }
+    return triggered;
+  }
+
+  function updateNonEuclideanMode(dt) {
+    if (!hasNonEuclideanMode()) return;
+    const tick = nonEuclideanRuntime.tick(dt);
+    if (tick.expired && state === 'nonEuclidean') state = 'playing';
+  }
+
+  function drawNonEuclideanOverlay(timeSec) {
+    if (!ctx || !hasNonEuclideanMode()) return;
+    nonEuclideanRuntime.drawOverlay({
+      ctx,
+      width: W,
+      height: H,
+      centerX: W * 0.5,
+      centerY: H * 0.5,
+      timeSec,
+      strokeWithVectorGlow
+    });
+    ctx.save();
+    ctx.fillStyle = 'rgba(205, 229, 246, 0.94)';
+    ctx.font = '13px "VT323", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(nonEuclideanHintText(timeSec), 18, 35);
+    ctx.restore();
+  }
+
+  function translateUniverse(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    if (Math.abs(dx) + Math.abs(dy) < 1e-8) return;
+
+    for (const a of fractaloids) {
+      a.x += dx;
+      a.y += dy;
+    }
+    for (const b of bullets) {
+      b.x += dx;
+      b.y += dy;
+      if (Number.isFinite(b.prevX)) b.prevX += dx;
+      if (Number.isFinite(b.prevY)) b.prevY += dy;
+    }
+    for (const b of saucerBullets) {
+      b.x += dx;
+      b.y += dy;
+      if (Number.isFinite(b.prevX)) b.prevX += dx;
+      if (Number.isFinite(b.prevY)) b.prevY += dy;
+    }
+    for (const p of particles) {
+      p.x += dx;
+      p.y += dy;
+    }
+    for (const wv of shockwaves) {
+      wv.x += dx;
+      wv.y += dy;
+    }
+    if (saucer) {
+      saucer.x += dx;
+      saucer.y += dy;
+    }
+  }
+
+  function anchorShipToNonEuclideanCenter(s) {
+    if (!s) return;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const shiftX = cx - s.x;
+    const shiftY = cy - s.y;
+    if (Math.abs(shiftX) + Math.abs(shiftY) > 1e-7) {
+      translateUniverse(shiftX, shiftY);
+    }
+    s.x = cx;
+    s.y = cy;
+  }
+
+  function isOutsideNonEuclideanFarField(obj, pad = 0) {
+    if (!obj) return false;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const rr = Math.max(24, Math.max(W, H) * NON_EUCLIDEAN_FAR_FIELD_RADIUS_MUL + Math.max(0, pad));
+    const dx = (Number.isFinite(obj.x) ? obj.x : cx) - cx;
+    const dy = (Number.isFinite(obj.y) ? obj.y : cy) - cy;
+    return (dx * dx + dy * dy) > rr * rr;
+  }
+
+  function cullNonEuclideanFarField() {
+    if (!hasNonEuclideanMode()) return;
+    for (let i = fractaloids.length - 1; i >= 0; i--) {
+      const a = fractaloids[i];
+      if (isOutsideNonEuclideanFarField(a, (a.r || 0) + 260)) fractaloids.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      if (isOutsideNonEuclideanFarField(p, 120)) particles.splice(i, 1);
+    }
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const wv = shockwaves[i];
+      if (isOutsideNonEuclideanFarField(wv, (wv.r1 || 0) + 200)) shockwaves.splice(i, 1);
+    }
+    if (saucer && isOutsideNonEuclideanFarField(saucer, (saucer.r || 0) + 260)) {
+      saucer = null;
+    }
+  }
+
+  function nonEuclideanHintText(timeSec) {
+    const phase = Math.floor(Math.max(0, timeSec) / 5.2) % 3;
+    if (phase === 0) return 'TIP: THRUST TO WARP SHOT PATHS.';
+    if (phase === 1) return 'TIP: LEAD THE GLOW MARKER, NOT THE HULL.';
+    return 'TIP: CURVATURE ORBS EXTEND THE BREACH.';
+  }
+
+  function drawNonEuclideanTrajectoryGuide(s, timeSec) {
+    if (!ctx || !s || !s.alive || !hasNonEuclideanMode()) return;
+    const intents = inputFeelSystem.getIntents();
+    const dt = NON_EUCLIDEAN_GUIDE_DT;
+    const steps = NON_EUCLIDEAN_GUIDE_STEPS;
+    const points = [];
+
+    let simShipVx = s.vx;
+    let simShipVy = s.vy;
+    let bulletX = s.x + Math.cos(s.angle) * SHIP_SIZE;
+    let bulletY = s.y + Math.sin(s.angle) * SHIP_SIZE;
+    const bulletVx = Math.cos(s.angle) * BULLET_SPEED + simShipVx * 0.5;
+    const bulletVy = Math.sin(s.angle) * BULLET_SPEED + simShipVy * 0.5;
+    let shiftX = 0;
+    let shiftY = 0;
+
+    for (let i = 0; i < steps; i++) {
+      bulletX += bulletVx * dt;
+      bulletY += bulletVy * dt;
+
+      if (intents.thrust) {
+        simShipVx += Math.cos(s.angle) * SHIP_THRUST * dt;
+        simShipVy += Math.sin(s.angle) * SHIP_THRUST * dt;
+        const sp = Math.hypot(simShipVx, simShipVy);
+        if (sp > SHIP_MAX_SPEED) {
+          simShipVx = simShipVx / sp * SHIP_MAX_SPEED;
+          simShipVy = simShipVy / sp * SHIP_MAX_SPEED;
+        }
+      }
+      const fr = Math.pow(1 - SHIP_FRICTION, dt);
+      simShipVx *= fr;
+      simShipVy *= fr;
+      shiftX += -simShipVx * dt;
+      shiftY += -simShipVy * dt;
+
+      const p = projectNonEuclideanPoint(bulletX + shiftX, bulletY + shiftY, 1.2);
+      if (p.hidden) break;
+      points.push({ x: p.x, y: p.y, scale: p.scale });
+    }
+    if (points.length < 2) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const t = i / points.length;
+      const alpha = 0.18 + t * 0.34 + Math.sin(timeSec * 4.2 + i * 0.7) * 0.04;
+      ctx.strokeStyle = `rgba(162, 233, 255, ${Math.max(0.12, Math.min(0.64, alpha))})`;
+      ctx.lineWidth = Math.max(0.55, (0.8 + t * 1.2) * (a.scale + b.scale) * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    const tail = points[points.length - 1];
+    ctx.fillStyle = 'rgba(214, 246, 255, 0.9)';
+    ctx.beginPath();
+    ctx.arc(tail.x, tail.y, Math.max(1.2, 2.1 * tail.scale), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function selectNonEuclideanLeadThreat(s) {
+    if (!s) return null;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    let best = null;
+    let bestScore = -Infinity;
+
+    const evaluate = (obj, kind) => {
+      if (!obj) return;
+      const projected = projectNonEuclideanPoint(obj.x, obj.y, obj.r || 10);
+      if (projected.hidden) return;
+      const dx = projected.x - cx;
+      const dy = projected.y - cy;
+      const d2 = dx * dx + dy * dy;
+      const approach = Math.max(0, -((dx * ((obj.vx || 0) - (s.vx || 0)) + dy * ((obj.vy || 0) - (s.vy || 0))) / Math.max(1, Math.hypot(dx, dy))));
+      const base = 1 / (1 + d2 * 0.00006);
+      const score = base + Math.min(0.45, approach * 0.0032) + (kind === 'saucer' ? 0.09 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = { obj, kind, projected };
+      }
+    };
+
+    if (saucer) evaluate(saucer, 'saucer');
+    for (const a of fractaloids) evaluate(a, 'fractaloid');
+    return best;
+  }
+
+  function drawNonEuclideanLeadCue(s, timeSec) {
+    if (!ctx || !s || !s.alive || !hasNonEuclideanMode()) return;
+    const chosen = selectNonEuclideanLeadThreat(s);
+    if (!chosen) return;
+    const target = chosen.obj;
+    const current = chosen.projected;
+    const leadT = chosen.kind === 'saucer'
+      ? NON_EUCLIDEAN_LEAD_TIME_SAUCER
+      : NON_EUCLIDEAN_LEAD_TIME_FRACTALOID;
+    const leadX = target.x + ((target.vx || 0) - (s.vx || 0)) * leadT;
+    const leadY = target.y + ((target.vy || 0) - (s.vy || 0)) * leadT;
+    const lead = projectNonEuclideanPoint(leadX, leadY, 2.0);
+    if (lead.hidden) return;
+
+    const pulse = 0.58 + 0.42 * Math.sin(timeSec * 6.6);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    ctx.strokeStyle = `rgba(255, 215, 132, ${0.32 + pulse * 0.34})`;
+    ctx.lineWidth = Math.max(0.7, 1.2 * current.scale);
+    ctx.beginPath();
+    ctx.arc(current.x, current.y, Math.max(10, 14 * current.scale + pulse * 4), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 238, 178, ${0.42 + pulse * 0.28})`;
+    ctx.lineWidth = Math.max(0.65, 1.0 * lead.scale);
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5, H * 0.5);
+    ctx.lineTo(lead.x, lead.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const markerR = Math.max(2.1, 3.8 * lead.scale);
+    ctx.strokeStyle = `rgba(255, 244, 198, ${0.52 + pulse * 0.26})`;
+    ctx.lineWidth = Math.max(0.75, 1.1 * lead.scale);
+    ctx.beginPath();
+    ctx.moveTo(lead.x - markerR, lead.y);
+    ctx.lineTo(lead.x + markerR, lead.y);
+    ctx.moveTo(lead.x, lead.y - markerR);
+    ctx.lineTo(lead.x, lead.y + markerR);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 232, 168, ${0.56 + pulse * 0.24})`;
+    ctx.font = '13px "VT323", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('LEAD', lead.x + 7, lead.y - 3);
+    ctx.restore();
+  }
+
+  function drawNonEuclideanGuidance(timeSec) {
+    if (!hasNonEuclideanMode() || !ship || !ship.alive) return;
+    const intents = inputFeelSystem.getIntents();
+    const showTrajectory = !!(intents.fire || intents.thrust || ship.fireTimer <= FIRE_COOLDOWN_BASE * 1.2);
+    if (showTrajectory) drawNonEuclideanTrajectoryGuide(ship, timeSec);
+    drawNonEuclideanLeadCue(ship, timeSec);
   }
 
 
@@ -1562,14 +1992,17 @@
       s.blink += 1;
       if (Math.floor(s.blink / 4) % 2 === 0) return;
     }
+    const projected = projectNonEuclideanPoint(s.x, s.y, s.r);
+    if (projected.hidden) return;
+    const shipScale = Math.max(0.18, projected.scale || 1);
     ctx.save();
-    ctx.translate(s.x, s.y);
+    ctx.translate(projected.x, projected.y);
     ctx.rotate(s.angle);
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = Math.max(0.65, 1.3 * shipScale);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    const sz = SHIP_SIZE * 1.08;
+    const sz = SHIP_SIZE * 1.08 * shipScale;
     drawShipHull(sz);
 
     if (getShipFractalClass() !== 'mandelbrot_outline') {
@@ -1604,6 +2037,8 @@
   function updateShip(s, dt) {
     if (!s.alive) return;
     const intents = inputFeelSystem.getIntents();
+    const prevX = s.x;
+    const prevY = s.y;
     if (s.invuln > 0) s.invuln -= dt;
 
     if (keys.left) s.angle -= SHIP_TURN * dt;
@@ -1629,7 +2064,18 @@
 
     s.x += s.vx * dt;
     s.y += s.vy * dt;
-    wrap(s);
+    if (hasNonEuclideanMode()) {
+      const dx = s.x - prevX;
+      const dy = s.y - prevY;
+      if (Math.abs(dx) + Math.abs(dy) > 1e-8) {
+        translateUniverse(-dx, -dy);
+      }
+      s.x = prevX;
+      s.y = prevY;
+      anchorShipToNonEuclideanCenter(s);
+    } else {
+      wrap(s);
+    }
 
     s.fireTimer -= dt;
     if (!intents.fire && s.fireTimer <= FIRE_COOLDOWN_BASE) {
@@ -1665,14 +2111,26 @@
       killShip();
       return;
     }
-    s.x = rand(40, W-40);
-    s.y = rand(40, H-40);
+    const targetX = rand(40, W - 40);
+    const targetY = rand(40, H - 40);
+    if (hasNonEuclideanMode()) {
+      const dx = s.x - targetX;
+      const dy = s.y - targetY;
+      translateUniverse(dx, dy);
+      anchorShipToNonEuclideanCenter(s);
+    } else {
+      s.x = targetX;
+      s.y = targetY;
+    }
     s.vx = 0; s.vy = 0;
     s.invuln = 0.5;
   }
 
   function killShip() {
     if (!ship.alive || ship.invuln > 0) return;
+    if (hasNonEuclideanMode()) {
+      nonEuclideanRuntime.clear();
+    }
     ship.alive = false;
     deathLifeSpent = false;
     funPack.resetChain();
@@ -1985,11 +2443,34 @@
 
   function drawFractaloids(timeSec, warpBullets = []) {
     if (!fractaloidRuntimeSystem) return;
+    let renderFractaloids = fractaloids;
+    let renderWarpBullets = warpBullets;
+    if (hasNonEuclideanMode()) {
+      const view = currentNonEuclideanView();
+      if (view) {
+        renderFractaloids = [];
+        for (const a of fractaloids) {
+          const projected = nonEuclideanRuntime.projectEntity(a, view);
+          if (!projected || projected._outsideDisk) continue;
+          renderFractaloids.push(projected);
+        }
+        renderWarpBullets = [];
+        for (const b of warpBullets) {
+          const p = nonEuclideanRuntime.projectPoint(b.x, b.y, 0, view);
+          if (!p.insideDisk) continue;
+          renderWarpBullets.push({
+            x: p.x,
+            y: p.y,
+            life: b.life
+          });
+        }
+      }
+    }
     fractaloidRuntimeSystem.drawFractaloids({
       ctx,
-      fractaloids,
+      fractaloids: renderFractaloids,
       timeSec,
-      warpBullets,
+      warpBullets: renderWarpBullets,
       dpr: DPR,
       fractalRenderer,
       fractaloidEffects,
@@ -2004,7 +2485,8 @@
 
   function updateFractaloid(a, dt) {
     if (!fractaloidRuntimeSystem) return;
-    fractaloidRuntimeSystem.updateFractaloid(a, dt, { wrap, isJuliaMode, fract });
+    const wrapFn = hasNonEuclideanMode() ? (() => {}) : wrap;
+    fractaloidRuntimeSystem.updateFractaloid(a, dt, { wrap: wrapFn, isJuliaMode, fract });
   }
 
   function clampDiveZoom(v) {
@@ -2236,6 +2718,7 @@
     fractaloids = [];
     particles = [];
     shockwaves = [];
+    nonEuclideanRuntime.resetForRun();
     if (fractaloidRuntimeSystem) fractaloidRuntimeSystem.clearDive();
     deathLifeSpent = false;
     inputFeelSystem.reset();
@@ -2253,11 +2736,20 @@
     document.getElementById('gameover-screen').classList.add('hidden');
     document.getElementById('hud').classList.remove('hidden');
     spawnWave(wave);
+    if (nonEuclideanRuntime.startForcedIfPending({
+        wave,
+        originX: W * 0.5,
+        originY: H * 0.5
+      })) {
+      state = 'nonEuclidean';
+      if (ship && ship.alive) anchorShipToNonEuclideanCenter(ship);
+    }
     saucerTimer = Math.max(8, rand(15, 25) / Math.max(0.68, wavePace.saucerCadenceMul || 1));
   }
 
   function endGame() {
     state = 'gameover';
+    nonEuclideanRuntime.clear();
     if (fractaloidRuntimeSystem) fractaloidRuntimeSystem.clearDive();
     deathLifeSpent = false;
     inputFeelSystem.reset();
@@ -2372,7 +2864,8 @@
     const classLabel = fractaloidClassLabel(getFractaloidClass());
     const bossLabel = wave % BOSS_WAVE_INTERVAL === 0 ? ' • BOSS' : '';
     const chainLabel = funPack.getChainLabel();
-    document.getElementById('wave').textContent = 'WAVE ' + wave + ' • ' + classLabel + ' • ' + genomeLabel + bossLabel + chainLabel;
+    const nonEuclidLabel = hasNonEuclideanMode() ? ' • NON-EUCLIDEAN' : '';
+    document.getElementById('wave').textContent = 'WAVE ' + wave + ' • ' + classLabel + ' • ' + genomeLabel + bossLabel + chainLabel + nonEuclidLabel;
   }
 
   // ============================================================
@@ -2444,7 +2937,7 @@
     lastTime = now;
     totalTime += dt;
     funPack.tick(dt);
-    inputFeelSystem.tick(dt, { active: state === 'playing' && !!ship && ship.alive });
+    inputFeelSystem.tick(dt, { active: (state === 'playing' || state === 'nonEuclidean') && !!ship && ship.alive });
 
     // clear
     ctx.fillStyle = CRT_CLEAR_COLOR;
@@ -2463,7 +2956,11 @@
       return;
     }
 
-    if (state === 'playing' || state === 'dying' || state === 'wavebreak') {
+    if (state === 'nonEuclidean') {
+      updateNonEuclideanMode(dt);
+    }
+
+    if (state === 'playing' || state === 'nonEuclidean' || state === 'dying' || state === 'wavebreak') {
       // dynamic heartbeat: speeds up as waves escalate and danger increases
       const baseInterval = Math.max(0.52, 1.02 - Math.min(0.44, (wave - 1) * 0.022));
       const minInterval = Math.max(0.14, 0.32 - Math.min(0.14, (wave - 1) * 0.007));
@@ -2479,14 +2976,14 @@
       heartbeatSystem.setIntervalSec(baseInterval - (baseInterval - minInterval) * chaseFactor);
       heartbeatSystem.update(dt, { state, wave });
 
-      if (state === 'playing') {
+      if (state === 'playing' || state === 'nonEuclidean') {
         updateShip(ship, dt);
       }
       // fractaloids and saucer always move
       for (const a of fractaloids) updateFractaloid(a, dt);
 
       saucerTimer -= dt;
-      if (!saucer && saucerTimer <= 0 && state === 'playing') {
+      if (!saucer && saucerTimer <= 0 && (state === 'playing' || state === 'nonEuclidean')) {
         spawnSaucer();
         const cadence = Math.max(0.68, wavePace.saucerCadenceMul || 1);
         saucerTimer = Math.max(5, (rand(20, 35) / cadence) - Math.log2(Math.max(2, wave + 1)) * 1.2);
@@ -2496,8 +2993,11 @@
       updateBullets(dt);
       updateParticles(dt);
       updateShockwaves(dt);
+      if (state === 'nonEuclidean') {
+        cullNonEuclideanFarField();
+      }
 
-      if (state === 'playing') checkCollisions();
+      if (state === 'playing' || state === 'nonEuclidean') checkCollisions();
 
       if (state === 'playing' && ship && ship.alive && ship.invuln <= 0) {
         activeThreatCues = threatCueSystem.compute({
@@ -2523,14 +3023,23 @@
           timeSec: totalTime
         });
       }
+      if (state === 'nonEuclidean') {
+        drawNonEuclideanOverlay(totalTime);
+      }
       drawShockwaves();
       drawSaucer();
-      if (state === 'playing') drawShip(ship);
+      if (state === 'playing' || state === 'nonEuclidean') drawShip(ship);
+      if (state === 'nonEuclidean') {
+        drawNonEuclideanGuidance(totalTime);
+      }
       drawBullets();
       drawParticles();
 
       // wave progression
-      if (state === 'playing' && fractaloids.length === 0) {
+      if ((state === 'playing' || state === 'nonEuclidean') && fractaloids.length === 0) {
+        if (state === 'nonEuclidean') {
+          nonEuclideanRuntime.clear();
+        }
         state = 'wavebreak';
         stateTimer = 2.0;
       }
@@ -2553,9 +3062,14 @@
         ctx.fillText('incoming: ' + nextClass + ' • ' + nextGenome + nextBoss, W/2, H/2 + 20);
         ctx.restore();
         if (stateTimer <= 0) {
-          wave++;
+          const nextWave = wave + 1;
+          wave = nextWave;
           spawnWave(wave);
-          state = 'playing';
+          if (shouldAutoEnterNonEuclidean(nextWave)) {
+            enterNonEuclideanMode({ wave: nextWave, reason: 'scheduled' });
+          } else {
+            state = 'playing';
+          }
         }
       }
 
