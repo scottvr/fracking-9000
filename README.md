@@ -2,11 +2,13 @@
 
 A retro shooter about surviving wave after wave of growing fractaloids, enemy saucers, risky hyperspace jumps, and one fragile Mandelbrot (or Sierpinski) ship.
 
-Part of the [sloopygames.com](https://sloopygames.com) collection.
+Made for my buddies at sloopygames.
 
 ## Play
 
 Open `index.html` in any modern browser. No build step is required; the game runs from static HTML, CSS, and vanilla JavaScript files and loads optional Google Fonts from the web. Rendering and zooming real-time Mandelbrot and Julia sets does require GLSL (and so a WebGL-compatible GPU)a.
+
+You might want to l🚡oad the launcher.html to test out the different resolutions easily. Soon I will make them an in-game 1st-class citizen whre you can select 4:3 or 3:4 orientation. The game was designed for 640x480 and 480x640 to get that arcade CRT look and feel., ut if you force a higher resolution, the internal world math is calculated at the same scale so if you *want* higher-res, you can actually get it. (Note thaat the scaan lines andn other CRT-styllized effects are not changed and were tuned to *look* best in 640x480 or 480x640 mode, and they do re-orient properly to maintain the correct look as if you had rotated the CRT to veritical or horizontal orientataion.
 
 ### Launch URL Parameters
 
